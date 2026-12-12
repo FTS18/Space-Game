@@ -154,7 +154,59 @@ let isDrawing = false;
 let drawingPoints = [];
 let currentColor = '#000000';
 let currentSize = 4;
+let currentTool = 'pen';
 let localStrokesRenderedCount = 0;
+
+function hexToRgba(hex) {
+    const clean = String(hex || '#000000').replace('#', '');
+    if (clean.length !== 6) return [0, 0, 0, 255];
+    return [
+        parseInt(clean.slice(0, 2), 16) || 0,
+        parseInt(clean.slice(2, 4), 16) || 0,
+        parseInt(clean.slice(4, 6), 16) || 0,
+        255
+    ];
+}
+
+function floodFillCanvas(normX, normY, fillHex) {
+    if (!ctx || !canvas.width || !canvas.height) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const startX = Math.max(0, Math.min(w - 1, Math.floor(normX * w)));
+    const startY = Math.max(0, Math.min(h - 1, Math.floor(normY * h)));
+    const img = ctx.getImageData(0, 0, w, h);
+    const data = img.data;
+    const baseIdx = (startY * w + startX) * 4;
+    const tr = data[baseIdx], tg = data[baseIdx + 1], tb = data[baseIdx + 2];
+    const [fr, fg, fb, fa] = hexToRgba(fillHex);
+    if (Math.abs(tr - fr) < 10 && Math.abs(tg - fg) < 10 && Math.abs(tb - fb) < 10) return;
+
+    const tol = 28;
+    const visited = new Uint8Array(w * h);
+    const stack = [startX, startY];
+    while (stack.length > 0) {
+        const y = stack.pop();
+        const x = stack.pop();
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        const pIdx = y * w + x;
+        if (visited[pIdx]) continue;
+        const i = pIdx * 4;
+        if (
+            Math.abs(data[i] - tr) > tol ||
+            Math.abs(data[i + 1] - tg) > tol ||
+            Math.abs(data[i + 2] - tb) > tol
+        ) {
+            continue;
+        }
+        visited[pIdx] = 1;
+        data[i] = fr;
+        data[i + 1] = fg;
+        data[i + 2] = fb;
+        data[i + 3] = fa;
+        stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+    }
+    ctx.putImageData(img, 0, 0);
+}
 
 function clearTimers() {
     if (localCountdownId) {
@@ -214,8 +266,23 @@ function getMousePos(e) {
 
 function startDrawing(e) {
     if (!isActiveDrawer()) return;
+    const pos = getMousePos(e);
+    if (currentTool === 'fill') {
+        floodFillCanvas(pos.x, pos.y, currentColor);
+        if (db && roomCode) {
+            db.collection('scribble_rooms').doc(roomCode).update({
+                strokes: firebase.firestore.FieldValue.arrayUnion({
+                    type: 'fill',
+                    x: pos.x,
+                    y: pos.y,
+                    color: currentColor
+                })
+            }).catch(err => console.log('Upload fill error:', err));
+        }
+        return;
+    }
     isDrawing = true;
-    drawingPoints = [getMousePos(e)];
+    drawingPoints = [pos];
 }
 
 function draw(e) {
@@ -271,6 +338,10 @@ function redrawCanvas() {
 
     const strokes = localRoomState.strokes || [];
     strokes.forEach(stroke => {
+        if (stroke.type === 'fill') {
+            floodFillCanvas(Number(stroke.x) || 0, Number(stroke.y) || 0, stroke.color);
+            return;
+        }
         if (!stroke.points || stroke.points.length === 0) return;
         const lineW = typeof stroke.sizeRatio === 'number'
             ? Math.max(2, stroke.sizeRatio * canvas.width)
@@ -308,11 +379,31 @@ document.querySelectorAll('.color-dot').forEach(dot => {
 
 document.querySelectorAll('.size-btn[data-size]').forEach(btn => {
     btn.addEventListener('click', () => {
+        currentTool = 'pen';
+        document.getElementById('btn-fill-tool')?.classList.remove('active');
         document.querySelectorAll('.brush-sizes .size-btn[data-size]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         currentSize = parseInt(btn.getAttribute('data-size'), 10) || 4;
     });
 });
+
+document.getElementById('btn-fill-tool')?.addEventListener('click', () => {
+    currentTool = currentTool === 'fill' ? 'pen' : 'fill';
+    document.getElementById('btn-fill-tool')?.classList.toggle('active', currentTool === 'fill');
+});
+
+document.querySelectorAll('.mobile-panel-tab').forEach(tabBtn => {
+    tabBtn.addEventListener('click', () => {
+        const mode = tabBtn.getAttribute('data-tab');
+        document.querySelectorAll('.mobile-panel-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+        const layout = document.querySelector('.game-layout');
+        if (!layout) return;
+        layout.classList.toggle('mobile-hide-scores', mode !== 'players');
+        layout.classList.toggle('mobile-hide-chat', mode === 'players');
+        resizeCanvas();
+    });
+});
+document.querySelector('.game-layout')?.classList.add('mobile-hide-scores');
 
 document.getElementById('btn-undo-stroke')?.addEventListener('click', () => {
     if (!isActiveDrawer() || !db || !roomCode) return;
@@ -917,6 +1008,7 @@ function getRandomChoices(count) {
 
 function selectWordToDraw(word) {
     if (!db || !roomCode) return;
+    if (window.playLaserSound) window.playLaserSound();
     document.getElementById('choice-dialog-overlay').style.display = 'none';
     const roomRef = db.collection('scribble_rooms').doc(roomCode);
 
@@ -987,7 +1079,7 @@ function submitChatGuess() {
             ];
             transaction.update(roomRef, { players: updatedPlayers, guesses: updatedGuesses });
         }).then(() => {
-            if (window.parent && window.parent.playCoinSound) window.parent.playCoinSound();
+            if (window.playCoinSound) window.playCoinSound();
         }).catch(err => console.error('Guess score update failed:', err));
     } else {
         db.collection('scribble_rooms').doc(roomCode).update({

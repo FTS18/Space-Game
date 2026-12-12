@@ -39,7 +39,8 @@ const input = {
     accel: false,
     brake: false,
     drift: false,
-    nitro: false
+    nitro: false,
+    autoGas: true
 };
 
 const state = {
@@ -491,7 +492,7 @@ function updateSimulation(dtSec) {
     if (input.brake) {
         state.speed -= 75 * dtSec;
         targetPitch = -0.05;
-    } else if (input.accel || usingNitro) {
+    } else if (input.accel || usingNitro || (input.autoGas && isTouchLayout())) {
         const boostAccel = usingNitro ? playerCarSpec.accel * 1.85 : playerCarSpec.accel;
         state.speed += boostAccel * dtSec;
         targetPitch = usingNitro ? 0.05 : 0.02;
@@ -808,6 +809,20 @@ function syncHUD() {
             children[i].classList.toggle('filled', i < state.armor);
         }
     }
+
+    const alertEl = document.getElementById('rear-alert');
+    if (alertEl) {
+        const hazard = rivals.find(r => {
+            const dz = r.z - state.playerZ;
+            return Math.abs(r.lane - state.laneOffset) < 2.15 && dz > 3 && dz < (r.oncoming ? 95 : 52);
+        });
+        if (hazard) {
+            alertEl.textContent = hazard.oncoming ? 'ONCOMING EXPRESS IN LANE!' : 'TRAFFIC AHEAD IN LANE!';
+            alertEl.style.display = 'block';
+        } else {
+            alertEl.style.display = 'none';
+        }
+    }
 }
 
 function bindEvents() {
@@ -863,6 +878,16 @@ function bindEvents() {
     bindTouchHold('touch-right-btn', 'right');
     bindTouchHold('touch-nitro-btn', 'nitro');
     bindTouchHold('touch-brake-btn', 'brake');
+
+    const autoGasBtn = document.getElementById('touch-autogas-btn');
+    if (autoGasBtn) {
+        autoGasBtn.classList.toggle('active', input.autoGas);
+        autoGasBtn.addEventListener('click', () => {
+            input.autoGas = !input.autoGas;
+            autoGasBtn.textContent = input.autoGas ? 'AUTO: ON' : 'AUTO: OFF';
+            autoGasBtn.classList.toggle('active', input.autoGas);
+        });
+    }
 
     document.querySelectorAll('.car-btn').forEach(btn => {
         btn.addEventListener('click', () => {

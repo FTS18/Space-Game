@@ -1,0 +1,4 @@
+{
+  "notes": "Drop any NCS .mp3/.ogg files into public/assets/music/radio/ and add them under bundledTracks below. Built-in synth loops and ACRON.mp3 always work without extra files.",
+  "bundledTracks": []
+}

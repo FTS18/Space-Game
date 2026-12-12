@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Footer from '../../components/layout/Footer';
+import { useToast } from '../../components/providers/ToastProvider';
 
 // Define structures
 interface AppAsset {
@@ -285,6 +286,7 @@ const curatedApps: AppDetails[] = [
 ];
 
 export default function AppStore(): React.JSX.Element {
+  const { showToast } = useToast();
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [appsList, setAppsList] = useState<AppDetails[]>(curatedApps);
@@ -460,13 +462,13 @@ export default function AppStore(): React.JSX.Element {
     const downloadUrl = specificAssetUrl || `https://github.com/${encodeRepoPath(app.repo)}/archive/refs/heads/main.zip`;
 
     if (!isSafeExternalDownloadUrl(downloadUrl)) {
-      alert('Blocked unsafe download URL.');
+      showToast('Blocked unsafe download URL.', 'error');
       return;
     }
 
     // Avoid duplicates
     if (activeDownloads.some((dl) => dl.name === assetName && !dl.completed)) {
-      alert('This download is already in progress.');
+      showToast('This download is already in progress.', 'info');
       return;
     }
 

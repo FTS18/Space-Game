@@ -1,9 +1,11 @@
-const CACHE_NAME = 'finixx-cache-v7';
+const CACHE_NAME = 'finixx-cache-v8';
 const urlsToCache = [
   '/',
   '/manifest.json',
   '/assets/images/logo.png',
   '/assets/css/theme.css',
+  '/assets/music/radio/tracks.json',
+  '/games/2048/index.html',
   '/games/neon-drift/index.html',
   '/games/neon-drift/constants.js',
   '/games/neon-drift/models.js',

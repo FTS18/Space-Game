@@ -230,6 +230,12 @@ function bootstrap() {
     });
     btnEasy.addEventListener('click', () => { setDifficulty('easy'); resetScores(); restartRound(); });
     btnHard.addEventListener('click', () => { setDifficulty('hard'); resetScores(); restartRound(); });
+    document.getElementById('btn-reset-scores')?.addEventListener('click', () => {
+        if (gameMode === 'online') return;
+        resetScores();
+        restartRound();
+        if (window.playLaserSound) window.playLaserSound();
+    });
 
     document.getElementById('btn-play-again-modal')?.addEventListener('click', restartRound);
 
@@ -736,6 +742,11 @@ function bootstrap() {
         else if (winner === 'O') scoreO++;
         else scoreTies++;
         updateScoreboard();
+        if (winner === 'tie') {
+            if (window.playLaserSound) window.playLaserSound();
+        } else {
+            if (window.playCoinSound) window.playCoinSound();
+        }
 
         modalTimerId = setTimeout(() => {
             modalTimerId = null;

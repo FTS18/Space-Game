@@ -399,6 +399,13 @@ function initPong() {
         ctx.fillText(String(playerScore), width / 4, Math.max(90, height / 5));
         ctx.fillStyle = 'rgba(255, 1, 70, 0.28)';
         ctx.fillText(String(enemyScore), (width / 4) * 3, Math.max(90, height / 5));
+
+        if (isRunning && rallyCount === 0 && !isPaused) {
+            ctx.font = `16px 'Jersey 10', sans-serif`;
+            ctx.fillStyle = 'rgba(150, 146, 168, 0.72)';
+            ctx.fillText(selectedMode === '2p' ? 'P1: W / S OR LEFT TOUCH' : 'YOU: W / S OR MOUSE / TOUCH', width / 4, height - 22);
+            ctx.fillText(selectedMode === '2p' ? 'P2: UP / DOWN OR RIGHT TOUCH' : 'CPU OPPONENT', (width / 4) * 3, height - 22);
+        }
     }
 
     // Event wiring

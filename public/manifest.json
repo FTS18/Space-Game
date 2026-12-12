@@ -2,7 +2,7 @@
     "name": "Finixx",
     "short_name": "Finixx",
     "description": "Come, Let's Play!",
-    "start_url": "/index.html",
+    "start_url": "/",
     "display": "standalone",
     "theme_color": "#4a148c",
     "background_color": "#0e0c15",

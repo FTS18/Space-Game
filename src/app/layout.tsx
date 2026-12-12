@@ -2,7 +2,10 @@ import './globals.css';
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import React, { Suspense } from 'react';
 import Header from '../components/layout/Header';
+import { RadioModalDrawer } from '../components/layout/RadioDock';
 import PageTransitionProvider from '../components/providers/PageTransitionProvider';
+import { RadioProvider } from '../components/providers/RadioProvider';
+import { ToastProvider } from '../components/providers/ToastProvider';
 
 export const metadata = {
   title: "Finixx | Let's Play",
@@ -40,14 +43,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
       </head>
       <body className="disabledScroll" style={{ color: 'white', background: '#121212' }}>
         <Suspense fallback={null}>
-          <PageTransitionProvider>
-            <div className="main-layout-container">
-              <Header />
-              <div className="main-content-wrapper">
-                {children}
-              </div>
-            </div>
-          </PageTransitionProvider>
+          <ToastProvider>
+            <RadioProvider>
+              <PageTransitionProvider>
+                <div className="main-layout-container">
+                  <Header />
+                  <div className="main-content-wrapper">
+                    {children}
+                  </div>
+                </div>
+                <RadioModalDrawer />
+              </PageTransitionProvider>
+            </RadioProvider>
+          </ToastProvider>
         </Suspense>
       </body>
     </html>

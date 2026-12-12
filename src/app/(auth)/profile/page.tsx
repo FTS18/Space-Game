@@ -6,9 +6,11 @@ import { motion as framerMotion } from 'framer-motion';
 import { auth, db } from '../../../lib/firebase';
 import { signOut } from 'firebase/auth';
 import Footer from '../../../components/layout/Footer';
+import { useToast } from '../../../components/providers/ToastProvider';
 
 export default function Profile(): React.JSX.Element {
   const router = useRouter();
+  const { showToast } = useToast();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -28,10 +30,11 @@ export default function Profile(): React.JSX.Element {
   const handleLogout = async () => {
     try {
       await signOut(auth);
-      alert("Logged out successfully.");
+      showToast('Logged out successfully.', 'info');
       router.push('/login');
-    } catch (err: any) {
-      alert(`Logout Error: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Logout failed';
+      showToast(`Logout Error: ${msg}`, 'error');
     }
   };
 

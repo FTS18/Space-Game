@@ -1,7 +1,7 @@
 body {
   background: #0e0c15;
   width: 100%;
-  height: 100vh;
+  height: 100dvh;
   margin: 0;
   padding: 6px 8px;
   box-sizing: border-box;
@@ -11,10 +11,7 @@ body {
   align-items: center;
   gap: 8px;
   overflow: hidden;
-}
-
-.pacman-logo {
-  display: none;
+  touch-action: none;
 }
 
 .pacman-hud {
@@ -22,7 +19,7 @@ body {
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
   max-width: 620px;
   padding: 6px 12px;
@@ -33,6 +30,7 @@ body {
   font-size: 20px;
   letter-spacing: 1px;
   color: #ffffff;
+  flex-shrink: 0;
 }
 
 .hud-stat {
@@ -43,6 +41,22 @@ body {
 
 .hud-label {
   color: #dfc06f;
+}
+
+.hud-pause-btn {
+  background: #0e0c15;
+  border: 1px solid #dfc06f;
+  color: #dfc06f;
+  padding: 2px 9px;
+  font-family: 'Jersey 10', sans-serif;
+  font-size: 16px;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.hud-pause-btn:hover {
+  background: #dfc06f;
+  color: #0e0c15;
 }
 
 #lives-display {
@@ -77,6 +91,49 @@ canvas#gameCanvas {
   display: block;
 }
 
+.pacman-touch-pad {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-bottom: 4px;
+}
+
+.dpad-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.dpad-btn {
+  min-width: 58px;
+  height: 38px;
+  background: #14111d;
+  border: 2px solid #dfc06f;
+  color: #dfc06f;
+  font-family: 'Jersey 10', sans-serif;
+  font-size: 16px;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.dpad-btn:active {
+  background: #dfc06f;
+  color: #0e0c15;
+}
+
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  .pacman-touch-pad {
+    display: flex;
+  }
+  .pacman-hud {
+    font-size: 16px;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+}
+
 /* Modal */
 .game-modal {
   position: fixed;
@@ -90,31 +147,42 @@ canvas#gameCanvas {
 .modal-content {
   background: #1a1625;
   border: 2px solid #dfc06f;
-  padding: 40px 60px;
+  padding: 28px 36px;
   text-align: center;
+  max-width: 380px;
+  width: 90%;
+  box-sizing: border-box;
 }
 .modal-content h2 {
   color: #dfc06f;
   font-family: 'Jersey 10', sans-serif;
-  font-size: 36px;
-  margin: 0 0 20px 0;
+  font-size: 38px;
+  margin: 0 0 14px 0;
 }
 .modal-content p {
   color: #fff;
-  font-size: 24px;
-  margin: 0 0 30px 0;
+  font-size: 22px;
+  margin: 0 0 22px 0;
+}
+.modal-content p.modal-sub {
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  color: #c5c1d6;
+  line-height: 1.5;
 }
 .modal-btn {
   background: #dfc06f;
   color: #0e0c15;
-  border: none;
-  padding: 15px 30px;
-  font-size: 20px;
+  border: 2px solid #dfc06f;
+  padding: 12px 28px;
+  font-family: 'Jersey 10', sans-serif;
+  font-size: 22px;
+  letter-spacing: 1.5px;
   font-weight: bold;
   cursor: pointer;
   transition: transform 0.2s, background 0.2s;
 }
 .modal-btn:hover {
-  transform: scale(1.05);
+  transform: scale(1.04);
   background: #fff;
 }

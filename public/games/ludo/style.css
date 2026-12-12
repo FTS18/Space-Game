@@ -837,8 +837,11 @@ body {
         flex: none;
     }
     #board {
-        max-width: min(94vw, 52vh);
-        max-height: min(94vw, 52vh);
+        max-width: min(92vw, 48vh);
+        max-height: min(92vw, 48vh);
+    }
+    .token {
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
     }
     .hud-header {
         display: flex;
@@ -875,26 +878,27 @@ body {
     }
     .dice-section {
         flex-direction: row;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         justify-content: space-between;
-        padding: 8px 12px;
-        gap: 10px;
-        margin-bottom: 8px;
+        align-items: center;
+        padding: 6px 10px;
+        gap: 8px;
+        margin-bottom: 6px;
     }
     .active-color-banner {
-        font-size: 16px;
-        padding: 4px 10px;
+        font-size: 14px;
+        padding: 4px 8px;
     }
     #dice-container {
-        margin: 4px auto;
-        transform: scale(0.8);
+        margin: 2px auto;
+        transform: scale(0.75);
     }
     #roll-btn {
-        padding: 8px 14px;
-        font-size: 16px;
+        padding: 7px 12px;
+        font-size: 15px;
     }
     #game-logs {
-        max-height: 110px;
-        min-height: 70px;
+        max-height: 86px;
+        min-height: 54px;
     }
 }

@@ -16,20 +16,6 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
 </head>
 <body class="disabledScroll">
-    <!-- Staggered boot loader -->
-    <div class="loading-screen">
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="brand">
-            <h1>FINIXX</h1>
-            <p>LOADING CABINET...</p>
-        </div>
-    </div>
-
     <div class="game-container">
         <div class="hud-header">
             <h1 class="game-title">TIC TAC TOE</h1>
@@ -41,6 +27,7 @@
                 <button id="btn-pvp" class="mode-btn active">VS PLAYER</button>
                 <button id="btn-pve" class="mode-btn">VS COMPUTER</button>
                 <button id="btn-online" class="mode-btn">VS ONLINE</button>
+                <button id="btn-reset-scores" class="mode-btn" title="Reset Scores">RESET</button>
             </div>
             <div id="diff-select" class="mode-select" style="display: none; margin-top: 10px;">
                 <button id="btn-easy" class="mode-btn active">EASY</button>

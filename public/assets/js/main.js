@@ -83,8 +83,6 @@ window.addEventListener('message', function(event) {
     }
 });
 
-console.log('Hello World!');
-
 // Web Audio API Synthesizer Sound Effects (8-Bit Retro Sounds)
 var audioCtx = null;
 function getAudioContext() {
@@ -340,7 +338,7 @@ function initMobileHudControls() {
         function makeDButton(label, arrowKey) {
             var btn = document.createElement('button');
             btn.innerText = label;
-            btn.style.cssText = 'background:rgba(14, 12, 21, 0.7); color:#dfc06f; border:2px solid #dfc06f; font-family:"Jersey 10", sans-serif; font-size:14px; border-radius:50%; width:26px; height:26px; padding:0; cursor:pointer; outline:none; display:flex; justify-content:center; align-items:center;';
+            btn.style.cssText = 'background:rgba(14, 12, 21, 0.78); color:#dfc06f; border:2px solid #dfc06f; font-family:"Jersey 10", sans-serif; font-size:16px; border-radius:4px; width:38px; height:38px; padding:0; cursor:pointer; outline:none; display:flex; justify-content:center; align-items:center;';
             btn.addEventListener('touchstart', function(e) {
                 e.preventDefault();
                 document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: arrowKey }));
@@ -350,11 +348,14 @@ function initMobileHudControls() {
             btn.addEventListener('touchend', function(e) {
                 e.preventDefault();
                 document.dispatchEvent(new KeyboardEvent('keyup', { keyCode: arrowKey }));
-                btn.style.background = 'rgba(14, 12, 21, 0.7)';
+                btn.style.background = 'rgba(14, 12, 21, 0.78)';
                 btn.style.color = '#dfc06f';
             });
             return btn;
         }
+        
+        dpad.style.cssText = 'width:124px; height:124px; display:grid; grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); gap:2px; pointer-events:auto; transition: opacity 0.2s ease;';
+        controls.style.cssText = 'position:fixed; bottom:10px; left:10px; right:10px; height:126px; z-index:999; display:flex; justify-content:space-between; align-items:flex-end; pointer-events:none; transition: opacity 0.25s ease;';
         
         var btnUp = makeDButton('U', 38);
         var btnLeft = makeDButton('L', 37);
@@ -398,10 +399,10 @@ function initMobileHudControls() {
         
         document.body.appendChild(controls);
         
-        // Mode Selector Toggle button (D-PAD vs SWIPE)
+        // Mode Selector Toggle button (positioned bottom-center to avoid top-right HUD NOVA/PAUSE overlap)
         var modeToggle = document.createElement('button');
         modeToggle.innerText = 'MODE: D-PAD';
-        modeToggle.style.cssText = 'position:fixed; top:10px; right:10px; background:rgba(14, 12, 21, 0.85); color:#dfc06f; border:2px solid #dfc06f; font-family:"Jersey 10", sans-serif; font-size:14px; padding:4px 10px; cursor:pointer; z-index:1000; outline:none; letter-spacing:0.5px; text-transform:uppercase;';
+        modeToggle.style.cssText = 'position:fixed; bottom:12px; left:50%; transform:translateX(-50%); background:rgba(14, 12, 21, 0.88); color:#dfc06f; border:2px solid #dfc06f; font-family:"Jersey 10", sans-serif; font-size:14px; padding:5px 12px; cursor:pointer; z-index:1000; outline:none; letter-spacing:0.5px; text-transform:uppercase; pointer-events:auto;';
         
         modeToggle.addEventListener('touchstart', function(e) {
             e.preventDefault();

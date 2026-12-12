@@ -6,9 +6,11 @@ import { motion } from 'framer-motion';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
 import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
 import { auth, db } from '../../../lib/firebase';
+import { useToast } from '../../../components/providers/ToastProvider';
 
 export default function Login(): React.JSX.Element {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isSignUp, setIsSignUp] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -32,17 +34,18 @@ export default function Login(): React.JSX.Element {
 
   const handleGoogleLogin = async () => {
     if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
-      alert('Authentication service is not configured.');
+      showToast('Authentication service is not configured.', 'error');
       return;
     }
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       const nameFormatted = result.user.displayName || 'Gamer';
-      alert(`Welcome back (Google), ${nameFormatted}`);
+      showToast(`Welcome back (Google), ${nameFormatted}`, 'success');
       router.push('/');
-    } catch (firebaseErr: any) {
-      alert(`Google Sign-In Error: ${firebaseErr.message}`);
+    } catch (firebaseErr: unknown) {
+      const msg = firebaseErr instanceof Error ? firebaseErr.message : 'Sign-in failed';
+      showToast(`Google Sign-In Error: ${msg}`, 'error');
     }
   };
 
@@ -51,11 +54,11 @@ export default function Login(): React.JSX.Element {
     const enteredName = username.trim().toLowerCase();
     const enteredPass = password.trim();
     if (!enteredName || !enteredPass) {
-      alert('Username and password are required.');
+      showToast('Username and password are required.', 'error');
       return;
     }
     if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
-      alert('Authentication service is not configured.');
+      showToast('Authentication service is not configured.', 'error');
       return;
     }
 
@@ -65,10 +68,11 @@ export default function Login(): React.JSX.Element {
 
     try {
       await signInWithEmailAndPassword(auth, email, enteredPass);
-      alert(`Welcome back, ${nameFormattedCap}`);
+      showToast(`Welcome back, ${nameFormattedCap}`, 'success');
       router.push('/');
-    } catch (firebaseErr: any) {
-      alert(`Firebase Auth Error: ${firebaseErr.message}`);
+    } catch (firebaseErr: unknown) {
+      const msg = firebaseErr instanceof Error ? firebaseErr.message : 'Sign-in failed';
+      showToast(`Firebase Auth Error: ${msg}`, 'error');
     }
   };
 
@@ -79,28 +83,29 @@ export default function Login(): React.JSX.Element {
     const pass = signUpPass.trim();
 
     if (!name || !pass) {
-      alert('Error: Username and password are required');
+      showToast('Username and password are required.', 'error');
       return;
     }
     if (pass.length < 6) {
-      alert('Error: Password must be at least 6 characters');
+      showToast('Password must be at least 6 characters.', 'error');
       return;
     }
     if (signUpPass !== signUpConfirmPass) {
-      alert('Error: Passwords do not match');
+      showToast('Passwords do not match.', 'error');
       return;
     }
     if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
-      alert('Authentication service is not configured.');
+      showToast('Authentication service is not configured.', 'error');
       return;
     }
 
     try {
       await createUserWithEmailAndPassword(auth, email, pass);
-      alert(`Account created successfully for ${signUpName}. Please sign in.`);
+      showToast(`Account created for ${signUpName}. Please sign in.`, 'success');
       setIsSignUp(false);
-    } catch (firebaseErr: any) {
-      alert(`Firebase Signup Error: ${firebaseErr.message}`);
+    } catch (firebaseErr: unknown) {
+      const msg = firebaseErr instanceof Error ? firebaseErr.message : 'Signup failed';
+      showToast(`Firebase Signup Error: ${msg}`, 'error');
     }
   };
 

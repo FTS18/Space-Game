@@ -172,6 +172,21 @@
             text-align: center;
             white-space: nowrap;
         }
+        #rear-alert {
+            position: fixed;
+            top: 52px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 1, 70, 0.9);
+            border: 1px solid #ffffff;
+            color: #ffffff;
+            padding: 2px 12px;
+            font-size: 15px;
+            letter-spacing: 1.5px;
+            z-index: 44;
+            pointer-events: none;
+            display: none;
+        }
 
         /* Mobile Touch Controls */
         #touch-controls {
@@ -307,6 +322,7 @@
             #gauge-hud { bottom: 68px; right: 10px; }
             #hud-speed { font-size: 26px; }
             #hud-callout { font-size: 17px; padding: 4px 10px; }
+            .touch-pad-btn { min-width: 46px; height: 42px; font-size: 14px; padding: 0 6px; }
         }
     </style>
 </head>
@@ -349,6 +365,7 @@
         </div>
     </div>
 
+    <div id="rear-alert">TRAFFIC AHEAD IN LANE!</div>
     <div id="hud-callout"></div>
 
     <div id="touch-controls">
@@ -357,6 +374,7 @@
             <button type="button" class="touch-pad-btn" id="touch-right-btn">RIGHT</button>
         </div>
         <div class="touch-group">
+            <button type="button" class="touch-pad-btn" id="touch-autogas-btn">AUTO: ON</button>
             <button type="button" class="touch-pad-btn brake" id="touch-brake-btn">BRAKE</button>
             <button type="button" class="touch-pad-btn nitro" id="touch-nitro-btn">NITRO</button>
         </div>

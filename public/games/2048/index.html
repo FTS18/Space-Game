@@ -566,6 +566,31 @@ function isModalVisible(id) {
     return document.getElementById(id)?.style.display === 'flex';
 }
 
+let sfxAudioCtx = null;
+
+function playMergeSound(maxMerged) {
+    if (window._finixxMuted) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sfxAudioCtx) sfxAudioCtx = new AudioCtx();
+        if (sfxAudioCtx.state === 'suspended') sfxAudioCtx.resume().catch(() => {});
+        const now = sfxAudioCtx.currentTime;
+        const osc = sfxAudioCtx.createOscillator();
+        const gain = sfxAudioCtx.createGain();
+        const pitch = Math.min(1100, 260 + Math.log2(Math.max(4, maxMerged)) * 55);
+        osc.type = maxMerged >= 64 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(pitch * 1.25, now + 0.08);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.linearRampToValueAtTime(0.002, now + 0.09);
+        osc.connect(gain);
+        gain.connect(sfxAudioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+    } catch { /* Ignore autoplay lock */ }
+}
+
 function handleInput(direction) {
     if (isGameEnded) return;
     if (isModalVisible('setup-modal') || isModalVisible('win-modal') || isModalVisible('game-over-modal')) return;
@@ -574,6 +599,7 @@ function handleInput(direction) {
     const vector = getVector(direction);
     const traversals = buildTraversals(vector);
     let moved = false;
+    let maxMergedValue = 0;
 
     tiles.forEach(t => {
         t.isNew = false;
@@ -589,6 +615,7 @@ function handleInput(direction) {
 
             if (nextTile && nextTile.value === tile.value && !nextTile.mergedInto && !nextTile.merged) {
                 const mergedValue = tile.value * 2;
+                maxMergedValue = Math.max(maxMergedValue, mergedValue);
                 const mergedTile = new Tile(positions.next.r, positions.next.c, mergedValue);
                 mergedTile.merged = true;
                 mergedTile.isNew = true;
@@ -613,7 +640,8 @@ function handleInput(direction) {
 
     if (moved) {
         prevSnapshot = snapshotBefore;
-        if (window.playLaserSound) window.playLaserSound();
+        if (maxMergedValue > 0) playMergeSound(maxMergedValue);
+        else if (window.playLaserSound) window.playLaserSound();
         addRandomTile();
         renderBoard();
         updateScores();
@@ -715,15 +743,20 @@ function triggerGameOver() {
 function bindEvents() {
     document.getElementById('best-score').textContent = String(loadBestForSize(gridSize));
 
-    const boardEl = document.getElementById('board');
-    boardEl.addEventListener('touchstart', e => {
+    // Allow swipes anywhere on the game viewport outside buttons/modals for effortless mobile play
+    const isInteractiveTarget = el => {
+        const elem = el && typeof el.closest === 'function' ? el : el?.parentElement;
+        return Boolean(elem && typeof elem.closest === 'function' && (elem.closest('button') || elem.closest('.modal-content')));
+    };
+    document.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1 || isInteractiveTarget(e.target)) return;
         touchStartX = e.touches[0].clientX;
         touchStartY = e.touches[0].clientY;
     }, { passive: true });
-    boardEl.addEventListener('touchmove', e => {
-        if (e.cancelable) e.preventDefault();
+    document.addEventListener('touchmove', e => {
+        if (touchStartX !== null && e.cancelable) e.preventDefault();
     }, { passive: false });
-    boardEl.addEventListener('touchend', e => {
+    document.addEventListener('touchend', e => {
         if (touchStartX === null || touchStartY === null) return;
         const dx = e.changedTouches[0].clientX - touchStartX;
         const dy = e.changedTouches[0].clientY - touchStartY;

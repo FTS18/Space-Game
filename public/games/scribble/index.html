@@ -7,6 +7,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/assets/css/theme.css">
+    <script type="module" src="/assets/js/main.js"></script>
     
     <!-- Inline Scoped Stylesheet for Neon Cabin Aesthetics -->
     <style>
@@ -16,7 +17,7 @@
             background: #0e0c15;
             color: #9692a8;
             font-family: 'Jersey 10', sans-serif !important;
-            height: 100vh;
+            height: 100dvh;
             display: flex;
             justify-content: center;
             align-items: center;
@@ -525,7 +526,35 @@
             to { transform: translateY(0); opacity: 1; }
         }
 
+        .mobile-panel-tabs {
+            display: none;
+            gap: 6px;
+        }
+        .mobile-panel-tab {
+            background: #14111d;
+            border: 1px solid #282335;
+            color: #9692a8;
+            padding: 3px 10px;
+            font-family: 'Jersey 10', sans-serif;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .mobile-panel-tab.active {
+            background: #dfc06f;
+            border-color: #dfc06f;
+            color: #0e0c15;
+        }
+
         @media (max-width: 900px) {
+            .mobile-panel-tabs {
+                display: flex;
+            }
+            .game-layout.mobile-hide-scores .player-scoreboard {
+                display: none;
+            }
+            .game-layout.mobile-hide-chat .chat-sidebar {
+                display: none;
+            }
             .screen-container {
                 padding: 8px;
             }
@@ -625,6 +654,10 @@
                 </div>
             </div>
             <div class="hud-info">
+                <div class="mobile-panel-tabs" id="mobile-panel-tabs">
+                    <button type="button" class="mobile-panel-tab active" data-tab="draw">CANVAS</button>
+                    <button type="button" class="mobile-panel-tab" data-tab="players">PLAYERS</button>
+                </div>
                 <span>ROUND: <span id="hud-round">Waiting</span></span>
                 <span>TIMER: <span id="hud-timer">--</span>s</span>
             </div>
@@ -663,7 +696,8 @@
                         <button type="button" class="size-btn active" data-size="4">S</button>
                         <button type="button" class="size-btn" data-size="8">M</button>
                         <button type="button" class="size-btn" data-size="16">L</button>
-                        <button type="button" class="size-btn secondary" id="btn-undo-stroke" style="margin-left: 8px;">UNDO</button>
+                        <button type="button" class="size-btn secondary" id="btn-fill-tool" style="margin-left: 6px;">FILL</button>
+                        <button type="button" class="size-btn secondary" id="btn-undo-stroke">UNDO</button>
                         <button type="button" class="size-btn secondary" id="btn-clear-canvas">CLEAR</button>
                     </div>
                 </div>

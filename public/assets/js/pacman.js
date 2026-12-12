@@ -34,6 +34,10 @@ window.addEventListener('keydown', e => {
     if ([32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) {
         e.preventDefault();
     }
+    if ((e.keyCode === 80 || e.keyCode === 27) && !e.repeat) {
+        togglePause();
+        return;
+    }
     if (DIR_BY_KEY[e.keyCode]) {
         queueDirection(DIR_BY_KEY[e.keyCode]);
     }
@@ -80,6 +84,8 @@ let bonusLifeAwarded = false;
 let level = 1;
 let gameOver = false;
 let gameWon = false;
+let gameStarted = false;
+let isPaused = false;
 let readyTimer = 0;
 let deathTimer = 0;
 let screenShake = 0;
@@ -515,9 +521,11 @@ function computeReachableTiles(startC, startR) {
 
 function computeTileSize() {
     let hudEl = document.querySelector('.pacman-hud');
+    let padEl = document.getElementById('pacman-touch-pad');
     let hudH = hudEl ? hudEl.offsetHeight + 24 : 70;
+    let padH = (padEl && padEl.offsetHeight > 0) ? padEl.offsetHeight + 14 : 0;
     let screenW = Math.max(200, window.innerWidth - 20);
-    let screenH = Math.max(200, window.innerHeight - hudH);
+    let screenH = Math.max(200, window.innerHeight - hudH - padH);
     let tileW = Math.floor(screenW / mapCols);
     let tileH = Math.floor(screenH / mapRows);
     let size = Math.min(tileW, tileH);
@@ -759,8 +767,15 @@ function checkBonusLife() {
     }
 }
 
+function togglePause(force) {
+    if (!gameStarted || gameOver || gameWon) return;
+    isPaused = force !== undefined ? force : !isPaused;
+    const pm = document.getElementById('pause-modal');
+    if (pm) pm.style.display = isPaused ? 'flex' : 'none';
+}
+
 function update(dt) {
-    if (gameOver || gameWon) return;
+    if (!gameStarted || isPaused || gameOver || gameWon) return;
     frameNo++;
 
     // Particle and floating text updates even during pauses
@@ -1390,6 +1405,33 @@ window.addEventListener('resize', () => {
 
 // START
 initGame();
+const startModal = document.getElementById('start-modal');
+document.getElementById('start-game-btn')?.addEventListener('click', () => {
+    gameStarted = true;
+    isPaused = false;
+    if (startModal) startModal.style.display = 'none';
+    lastFrameTime = performance.now();
+});
+document.getElementById('pause-btn')?.addEventListener('click', () => togglePause());
+document.getElementById('resume-game-btn')?.addEventListener('click', () => togglePause(false));
+
+const TOUCH_DIRS = {
+    up: { vx: 0, vy: -1 },
+    down: { vx: 0, vy: 1 },
+    left: { vx: -1, vy: 0 },
+    right: { vx: 1, vy: 0 }
+};
+document.querySelectorAll('#pacman-touch-pad .dpad-btn').forEach(btn => {
+    const dir = TOUCH_DIRS[btn.getAttribute('data-dir')];
+    if (!dir) return;
+    const trigger = e => {
+        e.preventDefault();
+        queueDirection(dir);
+    };
+    btn.addEventListener('touchstart', trigger, { passive: false });
+    btn.addEventListener('click', trigger);
+});
+
 lastFrameTime = performance.now();
 requestAnimationFrame(loop);
 

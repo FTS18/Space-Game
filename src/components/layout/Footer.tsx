@@ -2,8 +2,10 @@
 
 import React, { useState } from 'react';
 import emailjs from '@emailjs/browser';
+import { useToast } from '../providers/ToastProvider';
 
 export default function Footer(): React.JSX.Element {
+  const { showToast } = useToast();
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedFeedback, setSubmittedFeedback] = useState(false);
@@ -12,15 +14,15 @@ export default function Footer(): React.JSX.Element {
   const handleFeedbackSubmit = async () => {
     const trimmed = feedbackMsg.trim();
     if (!trimmed) {
-      alert('Please enter a message before sending.');
+      showToast('Please enter a message before sending.', 'error');
       return;
     }
     if (trimmed.length > 1000) {
-      alert('Feedback must be 1000 characters or fewer.');
+      showToast('Feedback must be 1000 characters or fewer.', 'error');
       return;
     }
     if (Date.now() - lastSubmittedAt < 60000) {
-      alert('Please wait a minute before sending another message.');
+      showToast('Please wait a minute before sending another message.', 'error');
       return;
     }
 
@@ -40,11 +42,11 @@ export default function Footer(): React.JSX.Element {
     try {
       await emailjs.send(serviceID, templateID, params);
       setLastSubmittedAt(Date.now());
-      alert('Your message sent successfully!!');
+      showToast('Feedback sent successfully.', 'success');
       setSubmittedFeedback(true);
     } catch (err) {
       console.error(err);
-      alert('Failed to send message. Please try again.');
+      showToast('Failed to send message. Please try again.', 'error');
     } finally {
       setIsSubmitting(false);
     }

@@ -3,98 +3,66 @@
 
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, minimum-scale=1.0">
-    <meta http-equiv="X-UA-Compatible" content="IE=Edge">
-    <meta name="theme-color" content="#000">
-    <meta name="msapplication-navbutton-color" content="#000">
-    <meta name="apple-mobile-web-app-status-bar-style" content="#000">
-    <meta name="mobile-web-app-capable" content="yes">
+    <meta charset="UTF-8">
+    <title>PacMan | Finixx Arcade</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="/assets/css/theme.css" type="text/css" media="all" />
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap" rel="stylesheet">
-    <title>PacMan | Web</title>
+    <link href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <script type="module" src="/assets/js/main.js"></script>
     <script type="module" src="/assets/js/pacman.js" charset="utf-8"></script>
-    <script>
-        //NavBar Menu Code
-        $(function() {
-            $("html").on("click", function(e) {
-                let $t = $(e.target),
-                    $myLinks = $("#menu"),
-                    $toggleMenu = $(".toggle");
-                if ($t.is($myLinks) || $myLinks.has($t).length) {
-                    //clicked in the menu. do nothing
-                } else if ($t.is($toggleMenu) || $toggleMenu.has($t).length) {
-                    $('.menuBtn').toggleClass('active')
-                    $('.menu').toggleClass('active')
-                    $('.page').toggleClass('disabledScroll')
-                    $('.logo').toggleClass('hide')
-                } else {
-                    $('.menuBtn').removeClass('active')
-                    $('.menu').removeClass('active')
-                    $('.page').removeClass('disabledScroll')
-                    $('.logo').removeClass('hide')
-                }
-            })
-        });
-    </script>
 </head>
 
 <body class="disabledScroll">
-    <div class="loading-screen">
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="col"></div>
-        <div class="brand">
-            <h1>FINIXX</h1>
-            <p>LOADING...</p>
-        </div>
-    </div>
     <div class="ripple"></div>
-    <nav class="nav">
-        <div>
-            <img alt="" class="pacman-logo" href="#" src="https://upload.wikimedia.org/wikipedia/fr/thumb/a/a2/Pac-Man_Logo.svg/langfr-1920px-Pac-Man_Logo.svg.png">
-        </div>
-        <a class="toggle" style="color: #f5ffe8" href="javascript:void(0)">
-            <span class="menuBtn"><i class="material-icons">short_text</i></span>
-            <span class="menuBtn"><i class="material-icons">close</i></span>
-        </a>
-        <!--<a class="theme" href="#">
-        <i class="fas fa-adjust"></i>
-        </a>-->
-        <div class="menu">
-            <div class="menuContents">
-                <a href="/index">Home</a>
-                <a href="#">Register</a>
-                <a href="#">Explore</a>
-                <a href="#">Contribute</a>
-                <a href="#">Help Us</a>
-            </div>
-        </div>
-    </nav>
-    <!--PacMan Code-->
+
     <div class="pacman-hud">
         <div class="hud-stat"><span class="hud-label">SCORE</span> <span id="score">0</span></div>
         <div class="hud-stat"><span class="hud-label">BEST</span> <span id="best-score">0</span></div>
         <div class="hud-stat"><span class="hud-label">LVL</span> <span id="level-display">1</span></div>
         <div class="hud-stat"><span class="hud-label">LIVES</span> <span id="lives-display"></span></div>
+        <button type="button" class="hud-pause-btn" id="pause-btn">PAUSE</button>
     </div>
+
     <div class="game">
         <canvas id="gameCanvas"></canvas>
     </div>
 
-    <!-- Custom Inline Game Over / Win Modal -->
+    <!-- Compact Touch D-Pad for Phones -->
+    <div class="pacman-touch-pad" id="pacman-touch-pad" aria-label="Touch Directional Pad">
+        <div class="dpad-row"><button type="button" class="dpad-btn" data-dir="up">UP</button></div>
+        <div class="dpad-row">
+            <button type="button" class="dpad-btn" data-dir="left">LEFT</button>
+            <button type="button" class="dpad-btn" data-dir="down">DOWN</button>
+            <button type="button" class="dpad-btn" data-dir="right">RIGHT</button>
+        </div>
+    </div>
+
+    <!-- Start Modal -->
+    <div id="start-modal" class="game-modal" style="display: flex;">
+        <div class="modal-content">
+            <h2>PACMAN</h2>
+            <p class="modal-sub">Steer with Arrow Keys / WASD, Swipe, or Touch Pad.<br>Clear pellets, chain frightened ghosts, and dodge Boss stages!</p>
+            <button type="button" class="modal-btn" id="start-game-btn">START MAZE</button>
+        </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-modal" class="game-modal" style="display: none;">
+        <div class="modal-content">
+            <h2>PAUSED</h2>
+            <p class="modal-sub">Press P or ESC to resume.</p>
+            <button type="button" class="modal-btn" id="resume-game-btn">RESUME</button>
+        </div>
+    </div>
+
+    <!-- Game Over / Win Modal -->
     <div id="game-modal" class="game-modal" style="display: none;">
         <div class="modal-content">
             <h2 id="modal-title">GAME OVER</h2>
             <p>Score: <span id="modal-score">0</span></p>
-            <button class="modal-btn" onclick="restartGame()">RESTART</button>
+            <button type="button" class="modal-btn" onclick="restartGame()">RESTART</button>
         </div>
     </div>
 </body>
