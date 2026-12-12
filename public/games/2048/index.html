@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
 <meta charset="UTF-8">
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<title>2048 | Retro Arcade</title>
 <script type="module" src="/assets/js/main.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Jersey+10&display=swap');
 
 html, body {
+    width: 100%;
     height: 100%;
     margin: 0;
     padding: 0;
@@ -26,12 +27,10 @@ html, body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 90%;
-    max-width: 450px;
+    width: min(92vw, 450px, 76vh);
     box-sizing: border-box;
 }
 
-/* Header UI elements */
 .header-bar {
     display: flex;
     justify-content: space-between;
@@ -55,13 +54,13 @@ html, body {
 .score-box {
     background: #1c1828;
     border: 2px solid #282335;
-    padding: 5px 15px;
+    padding: 5px 14px;
     text-align: center;
-    min-width: 70px;
+    min-width: 68px;
 }
 
 .score-box .label {
-    font-size: 14px;
+    font-size: 13px;
     color: #9692a8;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -76,16 +75,18 @@ html, body {
 .control-bar {
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    gap: 8px;
     width: 100%;
-    margin-bottom: 15px;
+    margin-bottom: 12px;
 }
 
 .btn {
     background: #dfc06f;
     color: #0e0c15;
     border: 2px solid #dfc06f;
-    padding: 8px 18px;
-    font-size: 18px;
+    padding: 7px 14px;
+    font-size: 17px;
     font-weight: bold;
     font-family: 'Jersey 10', sans-serif;
     letter-spacing: 1px;
@@ -94,12 +95,25 @@ html, body {
     transition: all 0.2s ease;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
     background: #0e0c15;
     color: #dfc06f;
 }
 
-/* The Board Grid */
+.btn:disabled {
+    background: #1c1828;
+    border-color: #282335;
+    color: #7c7792;
+    cursor: not-allowed;
+}
+
+.btn-muted {
+    background: transparent;
+    color: #9692a8;
+    border-color: #282335;
+    cursor: default;
+}
+
 #board {
     background: #120f1a;
     border: 3px solid #282335;
@@ -126,9 +140,6 @@ html, body {
     left: 0;
     width: 100%;
     height: 100%;
-    display: grid;
-    gap: 8px;
-    padding: 8px;
     box-sizing: border-box;
     pointer-events: none;
 }
@@ -148,14 +159,12 @@ html, body {
     justify-content: center;
     align-items: center;
     font-weight: bold;
-    font-size: 38px;
     box-sizing: border-box;
     border: 2px solid;
     position: absolute;
-    transition: left 0.12s ease-out, top 0.12s ease-out, transform 0.1s ease-out, background-color 0.12s, border-color 0.12s;
+    transition: left 0.1s ease-out, top 0.1s ease-out, transform 0.1s ease-out, background-color 0.12s, border-color 0.12s;
 }
 
-/* Tile Colors mapping Finixx retro palette */
 .tile-2    { background: #181524; color: #9692a8; border-color: #282335; }
 .tile-4    { background: #252038; color: #dfc06f; border-color: #3e335c; }
 .tile-8    { background: #3d1b40; color: #ffffff; border-color: #ff0146; }
@@ -166,10 +175,10 @@ html, body {
 .tile-256  { background: #0f405c; color: #00ffff; border-color: #00ffff; }
 .tile-512  { background: #2d185c; color: #bd00ff; border-color: #bd00ff; }
 .tile-1024 { background: #51125c; color: #ff00ff; border-color: #ff00ff; }
-.tile-2048 { 
-    background: #dfc06f; 
-    color: #0e0c15; 
-    border-color: #ffffff; 
+.tile-2048 {
+    background: #dfc06f;
+    color: #0e0c15;
+    border-color: #ffffff;
     box-shadow: 0 0 15px #dfc06f;
 }
 .tile-super {
@@ -179,7 +188,6 @@ html, body {
     box-shadow: 0 0 20px #ff0146;
 }
 
-/* Game modals for win/loss and grid size selector */
 .game-modal {
     position: fixed;
     top: 0;
@@ -197,9 +205,9 @@ html, body {
 .modal-content {
     background: #0e0c15;
     border: 2px solid #282335;
-    padding: 30px 40px;
+    padding: 28px 32px;
     text-align: center;
-    max-width: 380px;
+    max-width: 390px;
     width: 90%;
     box-sizing: border-box;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
@@ -210,14 +218,14 @@ html, body {
 .modal-content h2 {
     color: #dfc06f;
     font-size: 36px;
-    margin: 0 0 15px 0;
+    margin: 0 0 12px 0;
     letter-spacing: 2px;
 }
 
 .modal-content p {
     color: #9692a8;
     font-size: 18px;
-    margin: 0 0 25px 0;
+    margin: 0 0 20px 0;
     line-height: 1.4;
     letter-spacing: 1px;
 }
@@ -226,7 +234,7 @@ html, body {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
-    margin-bottom: 20px;
+    margin-bottom: 16px;
 }
 
 .grid-btn {
@@ -244,6 +252,13 @@ html, body {
     background: #dfc06f;
     color: #0e0c15;
     border-color: #dfc06f;
+}
+
+.modal-btn-row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
 }
 </style>
 </head>
@@ -264,8 +279,9 @@ html, body {
         </div>
 
         <div class="control-bar">
-            <button class="btn" onclick="showSizeSelector()">New Game</button>
-            <button class="btn" id="size-indicator" style="background:transparent; color:#9692a8; border-color:#282335; cursor:default;">4x4</button>
+            <button type="button" class="btn" id="btn-new-game">Modes</button>
+            <button type="button" class="btn" id="btn-undo">Undo (3)</button>
+            <button type="button" class="btn btn-muted" id="size-indicator" tabindex="-1">4x4</button>
         </div>
 
         <div id="board">
@@ -278,12 +294,24 @@ html, body {
     <div id="setup-modal" class="game-modal" style="display: flex;">
         <div class="modal-content">
             <h2>SELECT GRID SIZE</h2>
-            <p>Choose your board dimension to start playing 2048</p>
+            <p>Choose board dimensions. Each size tracks its own personal best.</p>
             <div class="grid-select-group">
-                <button class="grid-btn" onclick="initGame(3)">3 X 3</button>
-                <button class="grid-btn" onclick="initGame(4)">4 X 4</button>
-                <button class="grid-btn" onclick="initGame(5)">5 X 5</button>
-                <button class="grid-btn" onclick="initGame(6)">6 X 6</button>
+                <button type="button" class="grid-btn" data-size="3">3 X 3</button>
+                <button type="button" class="grid-btn" data-size="4">4 X 4</button>
+                <button type="button" class="grid-btn" data-size="5">5 X 5</button>
+                <button type="button" class="grid-btn" data-size="6">6 X 6</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- First 2048 Victory Choice Modal -->
+    <div id="win-modal" class="game-modal" style="display: none;">
+        <div class="modal-content">
+            <h2>2048 REACHED!</h2>
+            <p>Target tile unlocked! Keep pushing for 4096+ or start a fresh run.</p>
+            <div class="modal-btn-row">
+                <button type="button" class="btn" id="btn-keep-playing">Keep Playing</button>
+                <button type="button" class="btn" id="btn-win-new">New Size</button>
             </div>
         </div>
     </div>
@@ -294,100 +322,32 @@ html, body {
             <h2 id="end-title">GAME OVER</h2>
             <p id="end-message">No moves left!</p>
             <p>Final Score: <span id="final-score" style="color: #ffffff; font-weight: bold;">0</span></p>
-            <button class="btn" onclick="showSizeSelector()">Play Again</button>
+            <div class="modal-btn-row">
+                <button type="button" class="btn" id="btn-retry-same">Retry Same</button>
+                <button type="button" class="btn" id="btn-change-size">Change Size</button>
+            </div>
         </div>
     </div>
 
-<script>
-var tiles = [];
-var score = 0;
-var bestScore = 0;
-var gridSize = 4;
-var won = false;
-var tileIdCounter = 0;
+<script type="module">
+const GRID_SCORE_WEIGHTS = { 3: 1.5, 4: 1.0, 5: 0.5, 6: 0.25 };
+const MAX_UNDOS = 3;
 
-// Touch Swipe variables
-var touchStartX = 0;
-var touchStartY = 0;
-var minSwipeDistance = 35; // px
+let tiles = [];
+let score = 0;
+let bestScore = 0;
+let gridSize = 4;
+let won = false;
+let hasShownWinPrompt = false;
+let isGameEnded = false;
+let tileIdCounter = 0;
+let undosRemaining = MAX_UNDOS;
+let prevSnapshot = null;
+const pendingCleanupTimers = new Set();
 
-document.addEventListener('DOMContentLoaded', () => {
-    // Load overall high score from local storage
-    bestScore = parseInt(localStorage.getItem('finixx_2048_best') || '0', 10);
-    document.getElementById('best-score').innerText = bestScore;
-    
-    // Register touch sweep event listeners with scroll prevention
-    const boardEl = document.getElementById('board');
-    
-    boardEl.addEventListener('touchstart', (e) => {
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-    }, { passive: true });
-
-    boardEl.addEventListener('touchmove', (e) => {
-        // Prevent default scrolling on swipe gesture inside the game grid
-        if (e.cancelable) {
-            e.preventDefault();
-        }
-    }, { passive: false });
-
-    boardEl.addEventListener('touchend', (e) => {
-        if (!touchStartX || !touchStartY) return;
-        
-        let touchEndX = e.changedTouches[0].clientX;
-        let touchEndY = e.changedTouches[0].clientY;
-        
-        let dx = touchEndX - touchStartX;
-        let dy = touchEndY - touchStartY;
-        
-        // Find maximum swipe dimension
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > minSwipeDistance) {
-            if (Math.abs(dx) > Math.abs(dy)) {
-                // Horizontal Swipe
-                if (dx > 0) {
-                    handleInput('right');
-                } else {
-                    handleInput('left');
-                }
-            } else {
-                // Vertical Swipe
-                if (dy > 0) {
-                    handleInput('down');
-                } else {
-                    handleInput('up');
-                }
-            }
-        }
-        
-        // Reset touch start markers
-        touchStartX = 0;
-        touchStartY = 0;
-    });
-});
-
-// Capture keyboard inputs
-window.addEventListener('keydown', (e) => {
-    // Standard game movement keys
-    const arrowKeys = [37, 38, 39, 40]; // Left, Up, Right, Down
-    const wasdKeys = [65, 87, 68, 83]; // A, W, D, S
-    
-    if (arrowKeys.indexOf(e.keyCode) > -1 || wasdKeys.indexOf(e.keyCode) > -1) {
-        e.preventDefault(); // Prevent standard page scroll
-        
-        let direction = '';
-        if (e.keyCode === 37 || e.keyCode === 65) direction = 'left';
-        else if (e.keyCode === 38 || e.keyCode === 87) direction = 'up';
-        else if (e.keyCode === 39 || e.keyCode === 68) direction = 'right';
-        else if (e.keyCode === 40 || e.keyCode === 83) direction = 'down';
-        
-        handleInput(direction);
-    }
-});
-
-function showSizeSelector() {
-    document.getElementById('setup-modal').style.display = 'flex';
-    document.getElementById('game-over-modal').style.display = 'none';
-}
+let touchStartX = null;
+let touchStartY = null;
+const MIN_SWIPE_PX = 32;
 
 class Tile {
     constructor(row, col, value) {
@@ -402,64 +362,101 @@ class Tile {
     }
 }
 
+function getBestKey(size) {
+    return `finixx_2048_best_${size}`;
+}
+
+function loadBestForSize(size) {
+    try {
+        const specific = parseInt(localStorage.getItem(getBestKey(size)) || '', 10);
+        if (Number.isFinite(specific)) return specific;
+        // Migrate legacy 4x4 key cleanly once
+        if (size === 4) {
+            return parseInt(localStorage.getItem('finixx_2048_best') || '0', 10) || 0;
+        }
+    } catch { /* Ignore */ }
+    return 0;
+}
+
+function saveBestForSize(size, val) {
+    try {
+        localStorage.setItem(getBestKey(size), String(val));
+        if (size === 4) localStorage.setItem('finixx_2048_best', String(val));
+    } catch { /* Ignore */ }
+}
+
+function clearPendingTimers() {
+    for (const id of pendingCleanupTimers) clearTimeout(id);
+    pendingCleanupTimers.clear();
+}
+
+function updateUndoButton() {
+    const btn = document.getElementById('btn-undo');
+    if (!btn) return;
+    btn.textContent = `Undo (${undosRemaining})`;
+    btn.disabled = !prevSnapshot || undosRemaining <= 0 || isGameEnded;
+}
+
+function showSizeSelector() {
+    document.getElementById('setup-modal').style.display = 'flex';
+    document.getElementById('win-modal').style.display = 'none';
+    document.getElementById('game-over-modal').style.display = 'none';
+}
+
 function initGame(size) {
+    clearPendingTimers();
     gridSize = size;
     won = false;
+    hasShownWinPrompt = false;
+    isGameEnded = false;
     score = 0;
     tileIdCounter = 0;
     tiles = [];
-    
-    document.getElementById('score').innerText = '0';
-    document.getElementById('size-indicator').innerText = size + 'x' + size;
-    
-    // Set custom CSS property for dynamic sizes
+    undosRemaining = MAX_UNDOS;
+    prevSnapshot = null;
+
+    bestScore = loadBestForSize(size);
+    document.getElementById('score').textContent = '0';
+    document.getElementById('best-score').textContent = String(bestScore);
+    document.getElementById('size-indicator').textContent = `${size}x${size}`;
+
     const boardEl = document.getElementById('board');
-    boardEl.style.setProperty('--grid-size', size);
-    
-    // Hide modals
+    boardEl.style.setProperty('--grid-size', String(size));
+
     document.getElementById('setup-modal').style.display = 'none';
+    document.getElementById('win-modal').style.display = 'none';
     document.getElementById('game-over-modal').style.display = 'none';
-    
+
     const gridContainer = document.getElementById('grid-container');
     const tileContainer = document.getElementById('tile-container');
-    
     gridContainer.innerHTML = '';
     tileContainer.innerHTML = '';
-    
+
     gridContainer.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
     gridContainer.style.gridTemplateRows = `repeat(${size}, 1fr)`;
-    
-    tileContainer.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
-    tileContainer.style.gridTemplateRows = `repeat(${size}, 1fr)`;
-    
-    // Build static background grid cells
+
     for (let i = 0; i < size * size; i++) {
-        let cell = document.createElement('div');
+        const cell = document.createElement('div');
         cell.className = 'grid-cell';
         gridContainer.appendChild(cell);
     }
-    
-    // Add first two tiles
+
     addRandomTile();
     addRandomTile();
     renderBoard();
+    updateUndoButton();
 }
 
 function addRandomTile() {
-    let emptyCells = [];
+    const emptyCells = [];
     for (let r = 0; r < gridSize; r++) {
         for (let c = 0; c < gridSize; c++) {
-            if (!getTileAt(r, c)) {
-                emptyCells.push({ r, c });
-            }
+            if (!getTileAt(r, c)) emptyCells.push({ r, c });
         }
     }
-    
     if (emptyCells.length > 0) {
-        let spot = emptyCells[Math.floor(Math.random() * emptyCells.length)];
-        let val = Math.random() < 0.9 ? 2 : 4;
-        let tile = new Tile(spot.r, spot.c, val);
-        tiles.push(tile);
+        const spot = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+        tiles.push(new Tile(spot.r, spot.c, Math.random() < 0.9 ? 2 : 4));
     }
 }
 
@@ -467,78 +464,68 @@ function getTileAt(r, c) {
     return tiles.find(t => t.row === r && t.col === c && !t.mergedInto);
 }
 
+function getTileFontSize(value) {
+    const boardW = document.getElementById('board')?.clientWidth || 340;
+    const cellPx = Math.max(32, (boardW - 8 * (gridSize + 1)) / gridSize);
+    const digits = String(value).length;
+    const scale = digits >= 5 ? 0.31 : digits === 4 ? 0.36 : digits === 3 ? 0.44 : 0.52;
+    return `${Math.max(13, Math.min(38, Math.round(cellPx * scale)))}px`;
+}
+
 function renderBoard() {
     const tileContainer = document.getElementById('tile-container');
-    
-    // Render/update active tiles
+
     tiles.forEach(tile => {
         if (!tile.element) {
-            let tileEl = document.createElement('div');
+            const tileEl = document.createElement('div');
             tileEl.className = `tile tile-${tile.value <= 2048 ? tile.value : 'super'}`;
-            tileEl.innerText = tile.value;
-            
-            // Adjust font size dynamically on 3-digit / 4-digit numbers to stay fits
-            if (tile.value >= 100 && tile.value < 1000) {
-                tileEl.style.fontSize = gridSize >= 5 ? '28px' : '32px';
-            } else if (tile.value >= 1000) {
-                tileEl.style.fontSize = gridSize >= 5 ? '22px' : '26px';
-            } else {
-                tileEl.style.fontSize = '38px';
-            }
-            
-            // Set initial position
+            tileEl.textContent = String(tile.value);
+            tileEl.style.fontSize = getTileFontSize(tile.value);
             tileEl.style.left = `calc(8px + ${tile.col} * (var(--tile-width) + 8px))`;
             tileEl.style.top = `calc(8px + ${tile.row} * (var(--tile-width) + 8px))`;
-            
+
             if (tile.isNew) {
                 tileEl.style.transform = 'scale(0)';
                 tileContainer.appendChild(tileEl);
-                // Trigger reflow to start transition
-                tileEl.offsetHeight;
+                void tileEl.offsetHeight;
                 tileEl.style.transform = 'scale(1)';
                 tile.isNew = false;
             } else {
                 tileContainer.appendChild(tileEl);
             }
-            
             tile.element = tileEl;
         } else {
-            // Slide existing tile
             tile.element.style.left = `calc(8px + ${tile.col} * (var(--tile-width) + 8px))`;
             tile.element.style.top = `calc(8px + ${tile.row} * (var(--tile-width) + 8px))`;
-            
-            // Update value/classes
             tile.element.className = `tile tile-${tile.value <= 2048 ? tile.value : 'super'}`;
-            tile.element.innerText = tile.value;
-            
+            tile.element.textContent = String(tile.value);
+            tile.element.style.fontSize = getTileFontSize(tile.value);
+
             if (tile.merged) {
-                // Scale pop effect
                 tile.element.animate([
                     { transform: 'scale(1)' },
-                    { transform: 'scale(1.25)' },
+                    { transform: 'scale(1.22)' },
                     { transform: 'scale(1)' }
-                ], {
-                    duration: 150,
-                    easing: 'ease-in-out'
-                });
+                ], { duration: 140, easing: 'ease-in-out' });
                 tile.merged = false;
             }
         }
     });
-    
-    // Clean up merged/deleted tiles from DOM
-    let remainingTiles = [];
+
+    const remainingTiles = [];
     tiles.forEach(tile => {
         if (tile.mergedInto) {
-            // Animate it sliding into the merged target position
-            tile.element.style.left = `calc(8px + ${tile.mergedInto.col} * (var(--tile-width) + 8px))`;
-            tile.element.style.top = `calc(8px + ${tile.mergedInto.row} * (var(--tile-width) + 8px))`;
-            tile.element.style.zIndex = '5';
-            
-            let el = tile.element;
-            setTimeout(() => {
-                el.remove();
-            }, 120);
+            if (tile.element) {
+                tile.element.style.left = `calc(8px + ${tile.mergedInto.col} * (var(--tile-width) + 8px))`;
+                tile.element.style.top = `calc(8px + ${tile.mergedInto.row} * (var(--tile-width) + 8px))`;
+                tile.element.style.zIndex = '5';
+                const el = tile.element;
+                const tid = setTimeout(() => {
+                    pendingCleanupTimers.delete(tid);
+                    el.remove();
+                }, 115);
+                pendingCleanupTimers.add(tid);
+            }
         } else {
             remainingTiles.push(tile);
         }
@@ -546,73 +533,97 @@ function renderBoard() {
     tiles = remainingTiles;
 }
 
+function captureSnapshot() {
+    return {
+        score,
+        won,
+        tiles: tiles.filter(t => !t.mergedInto).map(t => ({ row: t.row, col: t.col, value: t.value }))
+    };
+}
+
+function undoLastMove() {
+    if (!prevSnapshot || undosRemaining <= 0 || isGameEnded) return;
+    clearPendingTimers();
+    undosRemaining--;
+
+    const tileContainer = document.getElementById('tile-container');
+    tileContainer.innerHTML = '';
+    tiles = prevSnapshot.tiles.map(t => {
+        const restored = new Tile(t.row, t.col, t.value);
+        restored.isNew = false;
+        return restored;
+    });
+    score = prevSnapshot.score;
+    won = prevSnapshot.won;
+    prevSnapshot = null;
+
+    document.getElementById('score').textContent = String(score);
+    renderBoard();
+    updateUndoButton();
+}
+
+function isModalVisible(id) {
+    return document.getElementById(id)?.style.display === 'flex';
+}
+
 function handleInput(direction) {
-    if (document.getElementById('game-over-modal').style.display === 'flex') return;
-    
-    let vector = getVector(direction);
-    let traversals = buildTraversals(vector);
+    if (isGameEnded) return;
+    if (isModalVisible('setup-modal') || isModalVisible('win-modal') || isModalVisible('game-over-modal')) return;
+
+    const snapshotBefore = captureSnapshot();
+    const vector = getVector(direction);
+    const traversals = buildTraversals(vector);
     let moved = false;
-    
-    // Clear state flags
+
     tiles.forEach(t => {
         t.isNew = false;
         t.merged = false;
     });
-    
+
     traversals.x.forEach(col => {
         traversals.y.forEach(row => {
-            let tile = getTileAt(row, col);
-            if (tile) {
-                let positions = findFarthestPosition(row, col, vector);
-                let nextTile = getTileAt(positions.next.r, positions.next.c);
-                
-                if (nextTile && nextTile.value === tile.value && !nextTile.mergedInto) {
-                    // Create new merged tile
-                    let mergedValue = tile.value * 2;
-                    let mergedTile = new Tile(positions.next.r, positions.next.c, mergedValue);
-                    mergedTile.merged = true;
-                    mergedTile.isNew = true;
-                    
-                    score += mergedValue;
-                    
-                    // Route parents to output tile
-                    tile.row = positions.next.r;
-                    tile.col = positions.next.c;
-                    tile.mergedInto = mergedTile;
-                    
-                    nextTile.row = positions.next.r;
-                    nextTile.col = positions.next.c;
-                    nextTile.mergedInto = mergedTile;
-                    
-                    tiles.push(mergedTile);
-                    moved = true;
-                } else {
-                    if (positions.farthest.r !== row || positions.farthest.c !== col) {
-                        tile.row = positions.farthest.r;
-                        tile.col = positions.farthest.c;
-                        moved = true;
-                    }
-                }
+            const tile = getTileAt(row, col);
+            if (!tile) return;
+            const positions = findFarthestPosition(row, col, vector);
+            const nextTile = getTileAt(positions.next.r, positions.next.c);
+
+            if (nextTile && nextTile.value === tile.value && !nextTile.mergedInto && !nextTile.merged) {
+                const mergedValue = tile.value * 2;
+                const mergedTile = new Tile(positions.next.r, positions.next.c, mergedValue);
+                mergedTile.merged = true;
+                mergedTile.isNew = true;
+
+                score += mergedValue;
+                tile.row = positions.next.r;
+                tile.col = positions.next.c;
+                tile.mergedInto = mergedTile;
+                nextTile.row = positions.next.r;
+                nextTile.col = positions.next.c;
+                nextTile.mergedInto = mergedTile;
+
+                tiles.push(mergedTile);
+                moved = true;
+            } else if (positions.farthest.r !== row || positions.farthest.c !== col) {
+                tile.row = positions.farthest.r;
+                tile.col = positions.farthest.c;
+                moved = true;
             }
         });
     });
-    
+
     if (moved) {
-        if (window.parent && window.parent.playLaserSound) {
-            window.parent.playLaserSound();
-        } else if (window.playLaserSound) {
-            window.playLaserSound();
-        }
-        
+        prevSnapshot = snapshotBefore;
+        if (window.playLaserSound) window.playLaserSound();
         addRandomTile();
         renderBoard();
         updateScores();
         checkGameStatus();
+        updateUndoButton();
     }
 }
 
 function getVector(direction) {
-    let vectors = {
+    const vectors = {
         up: { x: 0, y: -1 },
         down: { x: 0, y: 1 },
         left: { x: -1, y: 0 },
@@ -622,12 +633,9 @@ function getVector(direction) {
 }
 
 function buildTraversals(vector) {
-    let x = [];
-    let y = [];
-    for (let i = 0; i < gridSize; i++) {
-        x.push(i);
-        y.push(i);
-    }
+    const x = [];
+    const y = [];
+    for (let i = 0; i < gridSize; i++) { x.push(i); y.push(i); }
     if (vector.x === 1) x.reverse();
     if (vector.y === 1) y.reverse();
     return { x, y };
@@ -642,72 +650,125 @@ function findFarthestPosition(row, col, vector) {
         r += vector.y;
         c += vector.x;
     } while (r >= 0 && r < gridSize && c >= 0 && c < gridSize && !getTileAt(r, c));
-    
-    return {
-        farthest: prev,
-        next: { r, c }
-    };
+    return { farthest: prev, next: { r, c } };
 }
 
 function updateScores() {
-    document.getElementById('score').innerText = score;
+    document.getElementById('score').textContent = String(score);
     if (score > bestScore) {
         bestScore = score;
-        document.getElementById('best-score').innerText = bestScore;
-        localStorage.setItem('finixx_2048_best', bestScore);
+        document.getElementById('best-score').textContent = String(bestScore);
+        saveBestForSize(gridSize, bestScore);
     }
 }
 
 function checkGameStatus() {
-    let has2048 = tiles.some(t => t.value === 2048 && !t.mergedInto);
+    const has2048 = tiles.some(t => t.value === 2048 && !t.mergedInto);
     if (!won && has2048) {
         won = true;
-        if (window.parent && window.parent.playCoinSound) {
-            window.parent.playCoinSound();
-        } else if (window.playCoinSound) {
-            window.playCoinSound();
+        if (window.playCoinSound) window.playCoinSound();
+        if (!hasShownWinPrompt) {
+            hasShownWinPrompt = true;
+            document.getElementById('win-modal').style.display = 'flex';
         }
     }
-    
-    let occupiedCount = tiles.filter(t => !t.mergedInto).length;
+
+    const occupiedCount = tiles.filter(t => !t.mergedInto).length;
     if (occupiedCount < gridSize * gridSize) return;
-    
+
     for (let r = 0; r < gridSize; r++) {
         for (let c = 0; c < gridSize; c++) {
-            let tile = getTileAt(r, c);
-            if (tile) {
-                if (c < gridSize - 1) {
-                    let right = getTileAt(r, c + 1);
-                    if (right && right.value === tile.value) return;
-                }
-                if (r < gridSize - 1) {
-                    let down = getTileAt(r + 1, c);
-                    if (down && down.value === tile.value) return;
-                }
-            }
+            const tile = getTileAt(r, c);
+            if (!tile) continue;
+            if (c < gridSize - 1 && getTileAt(r, c + 1)?.value === tile.value) return;
+            if (r < gridSize - 1 && getTileAt(r + 1, c)?.value === tile.value) return;
         }
     }
-    
-    gameOver();
+    triggerGameOver();
 }
 
-function gameOver() {
-    if (window.parent && window.parent.playExplosionSound) {
-        window.parent.playExplosionSound();
-    } else if (window.playExplosionSound) {
-        window.playExplosionSound();
-    }
-    
-    document.getElementById('final-score').innerText = score;
-    document.getElementById('end-title').innerText = won ? 'VICTORY!' : 'GAME OVER';
-    document.getElementById('end-message').innerText = won ? 'You matched 2048!' : 'No moves left!';
+function triggerGameOver() {
+    if (isGameEnded) return;
+    isGameEnded = true;
+    updateUndoButton();
+
+    if (window.playExplosionSound) window.playExplosionSound();
+
+    document.getElementById('final-score').textContent = String(score);
+    document.getElementById('end-title').textContent = won ? 'VICTORY!' : 'GAME OVER';
+    document.getElementById('end-message').textContent = won ? `You reached 2048 on ${gridSize}x${gridSize}!` : 'No moves left!';
+    document.getElementById('win-modal').style.display = 'none';
     document.getElementById('game-over-modal').style.display = 'flex';
-    
-    window.parent.postMessage({
-        type: 'FINIXX_GAME_OVER',
-        game: '2048',
-        score: score
-    }, '*');
+
+    // Weight score by grid size so 6x6 cannot trivially eclipse 3x3/4x4 on the shared leaderboard
+    const weight = GRID_SCORE_WEIGHTS[gridSize] || 1.0;
+    const weightedScore = Math.floor(score * weight);
+    if (window.parent && window.parent !== window && weightedScore > 0) {
+        window.parent.postMessage({
+            type: 'FINIXX_GAME_OVER',
+            game: '2048',
+            score: weightedScore
+        }, window.location.origin);
+    }
+}
+
+function bindEvents() {
+    document.getElementById('best-score').textContent = String(loadBestForSize(gridSize));
+
+    const boardEl = document.getElementById('board');
+    boardEl.addEventListener('touchstart', e => {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    boardEl.addEventListener('touchmove', e => {
+        if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    boardEl.addEventListener('touchend', e => {
+        if (touchStartX === null || touchStartY === null) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > MIN_SWIPE_PX) {
+            if (Math.abs(dx) > Math.abs(dy)) handleInput(dx > 0 ? 'right' : 'left');
+            else handleInput(dy > 0 ? 'down' : 'up');
+        }
+        touchStartX = null;
+        touchStartY = null;
+    });
+
+    window.addEventListener('keydown', e => {
+        if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.code)) {
+            e.preventDefault();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') handleInput('left');
+        else if (e.code === 'ArrowUp' || e.code === 'KeyW') handleInput('up');
+        else if (e.code === 'ArrowRight' || e.code === 'KeyD') handleInput('right');
+        else if (e.code === 'ArrowDown' || e.code === 'KeyS') handleInput('down');
+        else if ((e.code === 'KeyZ' || e.code === 'Backspace') && !e.repeat) undoLastMove();
+    }, { passive: false });
+
+    window.addEventListener('resize', () => {
+        tiles.forEach(t => {
+            if (t.element) t.element.style.fontSize = getTileFontSize(t.value);
+        });
+    });
+
+    document.querySelectorAll('.grid-btn[data-size]').forEach(btn => {
+        btn.addEventListener('click', () => initGame(parseInt(btn.getAttribute('data-size'), 10) || 4));
+    });
+    document.getElementById('btn-new-game')?.addEventListener('click', showSizeSelector);
+    document.getElementById('btn-undo')?.addEventListener('click', undoLastMove);
+    document.getElementById('btn-keep-playing')?.addEventListener('click', () => {
+        document.getElementById('win-modal').style.display = 'none';
+    });
+    document.getElementById('btn-win-new')?.addEventListener('click', showSizeSelector);
+    document.getElementById('btn-retry-same')?.addEventListener('click', () => initGame(gridSize));
+    document.getElementById('btn-change-size')?.addEventListener('click', showSizeSelector);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindEvents);
+} else {
+    bindEvents();
 }
 </script>
 </body>

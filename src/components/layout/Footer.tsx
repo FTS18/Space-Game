@@ -7,27 +7,39 @@ export default function Footer(): React.JSX.Element {
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedFeedback, setSubmittedFeedback] = useState(false);
+  const [lastSubmittedAt, setLastSubmittedAt] = useState(0);
 
   const handleFeedbackSubmit = async () => {
-    if (!feedbackMsg.trim()) {
+    const trimmed = feedbackMsg.trim();
+    if (!trimmed) {
       alert('Please enter a message before sending.');
       return;
     }
+    if (trimmed.length > 1000) {
+      alert('Feedback must be 1000 characters or fewer.');
+      return;
+    }
+    if (Date.now() - lastSubmittedAt < 60000) {
+      alert('Please wait a minute before sending another message.');
+      return;
+    }
+
+    const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY || 'Kz9EVkEtNSW1p6E0Y';
+    const serviceID = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID || 'service_a9sz0qu';
+    const templateID = process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID || 'template_9q6eoie';
 
     setIsSubmitting(true);
-    emailjs.init('Kz9EVkEtNSW1p6E0Y');
+    emailjs.init(publicKey);
 
     const params = {
       name: 'Client',
       email: 'teamfinixx@gmail.com',
-      message: feedbackMsg,
+      message: trimmed,
     };
-
-    const serviceID = 'service_a9sz0qu';
-    const templateID = 'template_9q6eoie';
 
     try {
       await emailjs.send(serviceID, templateID, params);
+      setLastSubmittedAt(Date.now());
       alert('Your message sent successfully!!');
       setSubmittedFeedback(true);
     } catch (err) {
@@ -79,6 +91,7 @@ export default function Footer(): React.JSX.Element {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <textarea
                 placeholder="Type your message here..."
+                maxLength={1000}
                 value={feedbackMsg}
                 onChange={(e) => setFeedbackMsg(e.target.value)}
                 style={{

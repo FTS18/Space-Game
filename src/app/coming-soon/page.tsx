@@ -7,14 +7,16 @@ import { motion } from 'framer-motion';
 
 export default function ComingSoon(): React.JSX.Element {
   const [email, setEmail] = useState('');
+  const [statusMessage, setStatusMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      alert('Please enter a valid email address.');
+    const trimmed = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) || trimmed.length > 254) {
+      setStatusMessage({ text: 'Please enter a valid email address.', isError: true });
       return;
     }
-    alert(`Thank you! ${email} has been registered for updates.`);
+    setStatusMessage({ text: 'Thanks! Notifications will open when this feature launches.', isError: false });
     setEmail('');
   };
 
@@ -62,6 +64,7 @@ export default function ComingSoon(): React.JSX.Element {
             <h1 className="title" style={{ marginBottom: '3rem', fontWeight: 900, fontSize: '72px', color: '#dfc06f' }}>Coming Soon</h1>
             <form 
               onSubmit={handleSubscribe}
+              noValidate
               className="box-sub" 
               style={{
                 display: 'flex',
@@ -80,6 +83,7 @@ export default function ComingSoon(): React.JSX.Element {
                 type="email" 
                 className="form-control" 
                 placeholder="Enter email address"
+                maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={{
@@ -122,6 +126,11 @@ export default function ComingSoon(): React.JSX.Element {
                 Sign up
               </button>
             </form>
+            {statusMessage && (
+              <p style={{ color: statusMessage.isError ? '#ff0146' : '#00ff66', fontSize: '20px', marginTop: '-2.5rem' }}>
+                {statusMessage.text}
+              </p>
+            )}
           </div>
         </div>
       </motion.main>

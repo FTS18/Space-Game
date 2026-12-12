@@ -49,6 +49,7 @@ if (OriginalAudio) {
 
 // Global listener for muting signals from Next.js parent app
 window.addEventListener('message', function(event) {
+    if (event.origin !== window.location.origin) return;
     if (event.data && event.data.type === 'FINIXX_MUTE') {
         const muted = !!event.data.muted;
         window._finixxMuted = muted;
@@ -188,12 +189,14 @@ var drawRipple = function(ev) {
 window.addEventListener("click", drawRipple);
 
 // Handle the staggered loader fade out on window load
-$(window).on('load', function() {
+window.addEventListener('load', function() {
     setTimeout(function() {
-        $('.loading-screen').addClass('loaded');
-        setTimeout(function() {
-            $('.loading-screen').hide();
-        }, 500);
+        document.querySelectorAll('.loading-screen').forEach(function(el) {
+            el.classList.add('loaded');
+            setTimeout(function() {
+                el.style.display = 'none';
+            }, 500);
+        });
     }, 400);
 });
 
@@ -240,7 +243,7 @@ window.addEventListener('touchend', function(e) {
 }, { passive: true });
 
 // Show/Hide Custom Game Modal helpers
-window.showGameModal = function(title, score) {
+window.showGameModal = function(title, score, leaderboardScore) {
     var modal = document.getElementById('game-modal');
     var titleEl = document.getElementById('modal-title');
     var scoreEl = document.getElementById('modal-score');
@@ -254,25 +257,31 @@ window.showGameModal = function(title, score) {
     }
     var gameName = pathParts.pop() || 'game';
     var gameKey = 'highscore_' + gameName;
-    var currentHighScore = parseInt(localStorage.getItem(gameKey) || '0');
-    var numericalScore = parseInt(score) || 0;
+    var currentHighScore = parseInt(localStorage.getItem(gameKey) || '0', 10) || 0;
+    var hasExplicitNumeric = typeof leaderboardScore === 'number' && Number.isFinite(leaderboardScore);
+    var skipLeaderboard = leaderboardScore === null;
+    var numericalScore = hasExplicitNumeric
+        ? Math.max(0, Math.floor(leaderboardScore))
+        : (parseInt(score, 10) || 0);
     
     var isNewRecord = false;
-    if (numericalScore > currentHighScore) {
+    if (!skipLeaderboard && numericalScore > currentHighScore) {
         localStorage.setItem(gameKey, numericalScore.toString());
         currentHighScore = numericalScore;
         isNewRecord = true;
     }
 
-    // Dispatch message to Next.js parent window for Firestore syncing
-    try {
-        window.parent.postMessage({
-            type: 'FINIXX_GAME_OVER',
-            game: gameName,
-            score: numericalScore
-        }, '*');
-    } catch(err) {
-        console.log("PostMessage to parent failed:", err);
+    // Dispatch numeric score to Next.js parent window unless explicitly unranked (null)
+    if (!skipLeaderboard) {
+        try {
+            window.parent.postMessage({
+                type: 'FINIXX_GAME_OVER',
+                game: gameName,
+                score: numericalScore
+            }, window.location.origin);
+        } catch(err) {
+            console.log("PostMessage to parent failed:", err);
+        }
     }
     
     // Display high score text in modal
@@ -311,7 +320,7 @@ window.restartGame = function() {
 };
 
 // Auto-inject Virtual Retro D-Pad Controller for Touch Devices
-$(function() {
+function initMobileHudControls() {
     if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
         var isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         if (!isMobile) return;
@@ -419,4 +428,10 @@ $(function() {
         
         document.body.appendChild(modeToggle);
     }
-});
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initMobileHudControls);
+} else {
+    initMobileHudControls();
+}

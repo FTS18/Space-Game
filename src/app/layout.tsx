@@ -7,6 +7,10 @@ import PageTransitionProvider from '../components/providers/PageTransitionProvid
 export const metadata = {
   title: "Finixx | Let's Play",
   description: 'Come and Play!!!',
+  icons: {
+    icon: '/assets/images/favicon/favicon.ico',
+    apple: '/assets/images/favicon/apple-icon-180x180.png',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }): React.JSX.Element {

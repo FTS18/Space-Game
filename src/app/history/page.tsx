@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion as framerMotion } from 'framer-motion';
-import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
 import Footer from '../../components/layout/Footer';
 
@@ -19,17 +19,17 @@ export default function History(): React.JSX.Element {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        const usernameResolved = currentUser.displayName || currentUser.email?.split('@')[0] || 'Gamer';
-        fetchUserHistory(usernameResolved);
+        fetchUserHistory(currentUser.uid);
       } else {
         setHistory([]);
-        if (!loading) router.push('/login');
+        setLoading(false);
+        router.replace('/login');
       }
     });
     return () => unsubscribe();
-  }, [router, loading]);
+  }, [router]);
 
-  const fetchUserHistory = async (usernameResolved: string) => {
+  const fetchUserHistory = async (uid: string) => {
     if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
       setLoading(false);
       return;
@@ -37,20 +37,22 @@ export default function History(): React.JSX.Element {
     try {
       const q = query(
         collection(db, 'scores'),
-        where('username', '==', usernameResolved),
-        orderBy('timestamp', 'desc')
+        where('uid', '==', uid)
       );
       const querySnapshot = await getDocs(q);
-      const list: any[] = [];
+      const list: Array<{ game: string; score: number; date: string; ms: number }> = [];
       querySnapshot.forEach((doc) => {
         const data = doc.data();
+        const ms = data.timestamp?.toMillis ? data.timestamp.toMillis() : 0;
         list.push({
           game: data.game,
-          score: data.score,
-          date: data.timestamp?.toDate ? data.timestamp.toDate().toLocaleDateString() : new Date().toLocaleDateString()
+          score: Number(data.score) || 0,
+          date: data.timestamp?.toDate ? data.timestamp.toDate().toLocaleDateString() : new Date().toLocaleDateString(),
+          ms
         });
       });
-      setHistory(list);
+      list.sort((a, b) => b.ms - a.ms);
+      setHistory(list.map(({ game, score, date }) => ({ game, score, date })));
     } catch (err) {
       console.error("Error fetching user history:", err);
     } finally {

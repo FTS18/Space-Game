@@ -1,175 +1,293 @@
-// ==========================================================================
-// Finixx Ludo Engine - Retro-Neon Edition
-// ==========================================================================
+import {
+    AUTO_MOVE_DELAY_MS,
+    CENTER_HOMES,
+    COLORS_ORDER,
+    COLOR_HEX,
+    DICE_ROLL_MS,
+    HOME_GOAL_STEP,
+    HOME_PATHS,
+    HOME_RUN_START_STEP,
+    JOIN_COLOR_ORDER,
+    MAX_CONSECUTIVE_SIXES,
+    SAFE_TRACK_INDICES,
+    STEP_ANIM_MS,
+    TRACK_END_STEP,
+    TURN_PAUSE_MS,
+    YARD_SPOTS,
+    cloneTokensMap,
+    createInitialTokensMap
+} from './constants.js';
+import {
+    computeMoveOutcome,
+    findCapturableOpponents,
+    getCoordinates,
+    getEffectiveHostUid,
+    getMovableTokenIds,
+    getNextActiveColor,
+    getTargetStep,
+    getTrackIndexForStep,
+    isSafeTrackCell,
+    isValidRoomSnapshot,
+    playersListToMap
+} from './rules.js';
+import { selectBestAIMove } from './ai.js';
+import {
+    clearSavedRoomSession,
+    commitOnlineMoveRecord,
+    commitOnlineRollRecord,
+    createOnlineRoomRecord,
+    ensureClientIdentity,
+    getSavedRoomSession,
+    joinOnlineRoomRecord,
+    leaveOnlineRoomRecord,
+    sanitizeNickname,
+    skipExpiredTurnRecord,
+    startOnlineMatchRecord,
+    toggleOnlineBotSeat
+} from './online.js';
 
-// 1. Initialize Firebase from query parameters
-const urlParams = new URLSearchParams(window.location.search);
-const firebaseConfig = {
-    apiKey: urlParams.get('apiKey'),
-    authDomain: urlParams.get('authDomain'),
-    projectId: urlParams.get('projectId'),
-    storageBucket: urlParams.get('storageBucket'),
-    messagingSenderId: urlParams.get('messagingSenderId'),
-    appId: urlParams.get('appId')
-};
-
+// Firebase & identity state
 let db = null;
-if (firebaseConfig.apiKey) {
-    try {
-        firebase.initializeApp(firebaseConfig);
-        db = firebase.firestore();
-        console.log("[Ludo] Firebase initialized successfully.");
-    } catch (e) {
-        console.error("[Ludo] Firebase init failed:", e);
-    }
-}
+let myUid = ensureClientIdentity();
 
-// 2. Core Game Variables
+// Core match state (encapsulated inside ES module scope)
 let gameMode = 'local'; // 'local', 'ai', or 'online'
-let currentTurn = 'green'; // 'green', 'yellow', 'blue', 'red'
+let currentTurn = 'green';
 let players = {
-    green: { name: 'Player 1', isAI: false, active: true },
-    yellow: { name: 'Player 2', isAI: false, active: true },
-    blue: { name: 'Player 3', isAI: false, active: true },
-    red: { name: 'Player 4', isAI: false, active: true }
+    green:  { name: 'Player 1', isAI: false, active: true, uid: '' },
+    yellow: { name: 'Player 2', isAI: false, active: true, uid: '' },
+    blue:   { name: 'Player 3', isAI: false, active: true, uid: '' },
+    red:    { name: 'Player 4', isAI: false, active: true, uid: '' }
 };
-const colorsOrder = ['green', 'yellow', 'blue', 'red'];
+let tokens = createInitialTokensMap();
 
-// Token state: 4 tokens per player
-// step: 0 = in yard, 1-51 = track, 52-56 = home run path, 57 = reached home
-let tokens = {
-    green:  [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-    yellow: [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-    blue:   [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-    red:    [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ]
-};
-
-let diceValue = 0;
+let diceValue = 1;
 let hasRolled = false;
 let consecutiveSixes = 0;
+let turnForfeited = false;
 let isRolling = false;
+let isMovingToken = false;
+let isSubmittingOnlineMove = false;
+let isAnimatingOnlineEvent = false;
+let gameStarted = false;
 let gameFinished = false;
+let matchGen = 0;
 
-// Online Multiplayer states
+let numLocalPlayers = 4;
+let numAIPlayers = 1;
+
+// Timer tracking
+const pendingTimers = new Set();
+let countdownInterval = null;
+
+// Online session state
 let roomCode = '';
 let myPlayerName = '';
-let myColorRole = ''; // assigned color on join
+let myColorRole = '';
 let unsubscribeRoom = null;
 let roomDocRef = null;
 let isLobbyLeader = false;
+let lastAppliedEventSeq = null;
+let queuedOnlineSnapshot = null;
+let onlineTurnDeadline = 0;
+let skipLocalRollSeq = -1;
+let stepAudioCtx = null;
 
-// 3. Clockwise Main Track Coordinates (52 cells total, index 0-51)
-const TRACK = [
-    { r: 6, c: 0 },  { r: 6, c: 1 },  { r: 6, c: 2 },  { r: 6, c: 3 },  { r: 6, c: 4 },  { r: 6, c: 5 }, // 0-5
-    { r: 5, c: 6 },  { r: 4, c: 6 },  { r: 3, c: 6 },  { r: 2, c: 6 },  { r: 1, c: 6 },  { r: 0, c: 6 }, // 6-11
-    { r: 0, c: 7 },                                                                                     // 12
-    { r: 0, c: 8 },  { r: 1, c: 8 },  { r: 2, c: 8 },  { r: 3, c: 8 },  { r: 4, c: 8 },  { r: 5, c: 8 }, // 13-18
-    { r: 6, c: 9 },  { r: 6, c: 10 }, { r: 6, c: 11 }, { r: 6, c: 12 }, { r: 6, c: 13 }, { r: 6, c: 14 },// 19-24
-    { r: 7, c: 14 },                                                                                    // 25
-    { r: 8, c: 14 }, { r: 8, c: 13 }, { r: 8, c: 12 }, { r: 8, c: 11 }, { r: 8, c: 10 }, { r: 8, c: 9 }, // 26-31
-    { r: 9, c: 8 },  { r: 10, c: 8 }, { r: 11, c: 8 }, { r: 12, c: 8 }, { r: 13, c: 8 }, { r: 14, c: 8 },// 32-37
-    { r: 14, c: 7 },                                                                                    // 38
-    { r: 14, c: 6 }, { r: 13, c: 6 }, { r: 12, c: 6 }, { r: 11, c: 6 }, { r: 10, c: 6 }, { r: 9, c: 6 }, // 39-44
-    { r: 8, c: 5 },  { r: 8, c: 4 },  { r: 8, c: 3 },  { r: 8, c: 2 },  { r: 8, c: 1 },  { r: 8, c: 0 }, // 45-50
-    { r: 7, c: 0 }                                                                                      // 51
-];
+function scheduleTimer(fn, delayMs) {
+    const gen = matchGen;
+    const id = setTimeout(() => {
+        pendingTimers.delete(id);
+        if (gen !== matchGen) return;
+        fn();
+    }, delayMs);
+    pendingTimers.add(id);
+    return id;
+}
 
-// Start cell offsets (indices inside TRACK array) and Safe zones
-const offsets = { green: 1, yellow: 14, blue: 27, red: 40 };
-const safeIndices = [1, 9, 14, 22, 27, 35, 40, 48];
+function clearPendingTimers() {
+    for (const id of pendingTimers) {
+        clearTimeout(id);
+    }
+    pendingTimers.clear();
+    if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+    }
+}
 
-// Home run paths (5 cells each color, steps 52-56)
-const HOME_PATHS = {
-    green:  [ { r: 7, c: 1 }, { r: 7, c: 2 }, { r: 7, c: 3 }, { r: 7, c: 4 }, { r: 7, c: 5 } ],
-    yellow: [ { r: 1, c: 7 }, { r: 2, c: 7 }, { r: 3, c: 7 }, { r: 4, c: 7 }, { r: 5, c: 7 } ],
-    blue:   [ { r: 7, c: 13 }, { r: 7, c: 12 }, { r: 7, c: 11 }, { r: 7, c: 10 }, { r: 7, c: 9 } ],
-    red:    [ { r: 13, c: 7 }, { r: 12, c: 7 }, { r: 11, c: 7 }, { r: 10, c: 7 }, { r: 9, c: 7 } ]
-};
+// ==========================================================================
+// Firebase Initialization
+// ==========================================================================
 
-// Center homes (step 57)
-const CENTER_HOMES = { green: { r: 7, c: 6 }, yellow: { r: 6, c: 7 }, blue: { r: 7, c: 8 }, red: { r: 8, c: 7 } };
+function initLudoFirebase(config) {
+    if (db || !config || !config.apiKey) return;
+    try {
+        if (typeof firebase !== 'undefined') {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(config);
+            }
+            db = firebase.firestore();
+            myUid = ensureClientIdentity();
+        }
+    } catch (e) {
+        console.error('[Ludo] Firebase init failed:', e);
+    }
+}
 
-// Yard pockets spots mapping coordinates (row, col)
-const YARD_SPOTS = {
-    green:  [ { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 3, c: 2 }, { r: 3, c: 3 } ],
-    yellow: [ { r: 2, c: 11 }, { r: 2, c: 12 }, { r: 3, c: 11 }, { r: 3, c: 12 } ],
-    blue:   [ { r: 11, c: 11 }, { r: 11, c: 12 }, { r: 12, c: 11 }, { r: 12, c: 12 } ],
-    red:    [ { r: 11, c: 2 }, { r: 11, c: 3 }, { r: 12, c: 2 }, { r: 12, c: 3 } ]
-};
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('apiKey')) {
+    initLudoFirebase({
+        apiKey: urlParams.get('apiKey'),
+        authDomain: urlParams.get('authDomain'),
+        projectId: urlParams.get('projectId'),
+        storageBucket: urlParams.get('storageBucket'),
+        messagingSenderId: urlParams.get('messagingSenderId'),
+        appId: urlParams.get('appId')
+    });
+} else {
+    window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        if (event.data && event.data.type === 'FINIXX_FIREBASE_CONFIG') {
+            initLudoFirebase(event.data.config);
+        }
+    });
+    if (window.parent && window.parent !== window) {
+        const requestConfig = () => {
+            if (db) return;
+            window.parent.postMessage({ type: 'FINIXX_REQUEST_FIREBASE_CONFIG' }, window.location.origin);
+        };
+        requestConfig();
+        let retries = 0;
+        const retryId = setInterval(() => {
+            if (db || retries >= 8) {
+                clearInterval(retryId);
+                return;
+            }
+            retries++;
+            requestConfig();
+        }, 250);
+    }
+}
 
-// 4. Dom and Board Setup on Load
-document.addEventListener('DOMContentLoaded', () => {
-    buildLudoBoard();
-    updateDiceUI(1);
-});
+// ==========================================================================
+// Audio Helpers (Respecting global window._finixxMuted)
+// ==========================================================================
+
+function playRollSound() {
+    if (window._finixxMuted) return;
+    if (typeof window.playLaserSound === 'function') {
+        window.playLaserSound();
+    }
+}
+
+function playCaptureSound() {
+    if (window._finixxMuted) return;
+    if (typeof window.playExplosionSound === 'function') {
+        window.playExplosionSound();
+    }
+}
+
+function playVictorySound() {
+    if (window._finixxMuted) return;
+    if (typeof window.playCoinSound === 'function') {
+        window.playCoinSound();
+    }
+}
+
+function playStepSound() {
+    if (window._finixxMuted) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!stepAudioCtx) {
+            stepAudioCtx = new AudioCtx();
+        }
+        if (stepAudioCtx.state === 'suspended') {
+            stepAudioCtx.resume().catch(() => {});
+        }
+        const now = stepAudioCtx.currentTime;
+        const osc = stepAudioCtx.createOscillator();
+        const gain = stepAudioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(300, now + 0.045);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.linearRampToValueAtTime(0.005, now + 0.05);
+        osc.connect(gain);
+        gain.connect(stepAudioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.055);
+    } catch {
+        // Ignore audio context autoplay limits
+    }
+}
+
+// ==========================================================================
+// DOM Board Builder & Token Renderer
+// ==========================================================================
 
 function buildLudoBoard() {
     const board = document.getElementById('board');
+    if (!board) return;
     board.innerHTML = '';
 
-    // Create 15x15 grid cells
     for (let r = 0; r < 15; r++) {
         for (let c = 0; c < 15; c++) {
-            // Determine if in yards
-            if (r < 6 && c < 6) continue; // Green yard
-            if (r < 6 && c >= 9) continue; // Yellow yard
-            if (r >= 9 && c >= 9) continue; // Blue yard
-            if (r >= 9 && c < 6) continue; // Red yard
-            if (r >= 6 && r < 9 && c >= 6 && c < 9) continue; // Center Home area
+            if (r < 6 && c < 6) continue;
+            if (r < 6 && c >= 9) continue;
+            if (r >= 9 && c >= 9) continue;
+            if (r >= 9 && c < 6) continue;
+            if (r >= 6 && r < 9 && c >= 6 && c < 9) continue;
 
-            // Regular cells
-            let cell = document.createElement('div');
+            const cell = document.createElement('div');
             cell.className = 'cell';
             cell.dataset.row = r;
             cell.dataset.col = c;
             cell.style.gridRowStart = r + 1;
             cell.style.gridColumnStart = c + 1;
 
-            // Apply safe markings
             if (isSafeTrackCell(r, c)) {
                 cell.classList.add('safe-star');
             }
-
-            // Path colors
             applyCellColors(cell, r, c);
             board.appendChild(cell);
         }
     }
 
-    // Build the 4 Large Yard corners
     appendYard(board, 'green', 1, 1);
     appendYard(board, 'yellow', 1, 10);
     appendYard(board, 'blue', 10, 10);
     appendYard(board, 'red', 10, 1);
 
-    // Build Center Home triangles
-    let center = document.createElement('div');
+    const center = document.createElement('div');
     center.className = 'center-home';
     center.style.gridRowStart = 7;
     center.style.gridColumnStart = 7;
     center.style.gridRowEnd = 'span 3';
     center.style.gridColumnEnd = 'span 3';
-
     center.innerHTML = `
         <div class="home-triangle tri-green"></div>
         <div class="home-triangle tri-yellow"></div>
         <div class="home-triangle tri-blue"></div>
         <div class="home-triangle tri-red"></div>
+        <div class="center-goal-slot goal-green" data-color="green"></div>
+        <div class="center-goal-slot goal-yellow" data-color="yellow"></div>
+        <div class="center-goal-slot goal-blue" data-color="blue"></div>
+        <div class="center-goal-slot goal-red" data-color="red"></div>
     `;
     board.appendChild(center);
 }
 
 function appendYard(board, color, row, col) {
-    let yard = document.createElement('div');
+    const yard = document.createElement('div');
     yard.className = `yard yard-${color}`;
     yard.style.gridRowStart = row;
     yard.style.gridColumnStart = col;
     yard.style.gridRowEnd = 'span 6';
     yard.style.gridColumnEnd = 'span 6';
 
-    // Append 4 pockets inside each yard
     for (let i = 0; i < 4; i++) {
-        let spot = document.createElement('div');
+        const spot = document.createElement('div');
         spot.className = 'home-spot';
         spot.dataset.color = color;
         spot.dataset.spotId = i;
@@ -178,1011 +296,1076 @@ function appendYard(board, color, row, col) {
     board.appendChild(yard);
 }
 
-function isSafeTrackCell(r, c) {
-    // Indices on TRACK array that represent safe stars
-    const trackIndex = TRACK.findIndex(cell => cell.r === r && cell.c === c);
-    return safeIndices.includes(trackIndex);
-}
-
 function applyCellColors(cell, r, c) {
-    // Home runs colors
     if (r === 7 && c >= 1 && c <= 5) cell.classList.add('bg-green');
     if (c === 7 && r >= 1 && r <= 5) cell.classList.add('bg-yellow');
     if (r === 7 && c >= 9 && c <= 13) cell.classList.add('bg-blue');
     if (c === 7 && r >= 9 && r <= 13) cell.classList.add('bg-red');
 
-    // Starting spots safe background fills
     if (r === 6 && c === 1) cell.classList.add('safe-green');
     if (r === 1 && c === 8) cell.classList.add('safe-yellow');
     if (r === 8 && c === 13) cell.classList.add('safe-blue');
     if (r === 13 && c === 6) cell.classList.add('safe-red');
 }
 
-// 5. Game Setup & Initialization
-function setPlayMode(mode) {
-    $('.setup-subpanel').hide();
-    $('.mode-select-btn').removeClass('selected');
-    
-    // Highlight selected button
-    const btnText = mode === 'ai' ? 'VS COMPUTER' : mode === 'local' ? 'LOCAL PASS' : 'ONLINE';
-    $(`.mode-select-btn:contains("${btnText}")`).addClass('selected');
+function getCellElement(r, c) {
+    const pockets = document.querySelectorAll('.home-spot');
+    for (const p of pockets) {
+        const spotCoord = YARD_SPOTS[p.dataset.color]?.[p.dataset.spotId];
+        if (spotCoord && spotCoord.r === r && spotCoord.c === c) {
+            return p;
+        }
+    }
 
-    if (mode === 'ai') {
-        $('#ai-setup-panel').show();
-    } else if (mode === 'local') {
-        $('#local-setup-panel').show();
-    } else if (mode === 'online') {
-        $('#online-setup-panel').show();
+    const goalSlots = document.querySelectorAll('.center-goal-slot');
+    for (const slot of goalSlots) {
+        const goalCoord = CENTER_HOMES[slot.dataset.color];
+        if (goalCoord && goalCoord.r === r && goalCoord.c === c) {
+            return slot;
+        }
+    }
+
+    return document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+}
+
+function clearMovePreview() {
+    document.querySelectorAll('.target-preview, .target-capture').forEach(el => {
+        el.classList.remove('target-preview', 'target-capture');
+    });
+}
+
+function showMovePreview(color, tokenId) {
+    clearMovePreview();
+    if (!canLocalHumanMove(color)) return;
+    const step = tokens[color][tokenId];
+    const targetStep = getTargetStep(step, diceValue);
+    if (targetStep < 1 || targetStep > HOME_GOAL_STEP) return;
+
+    const coord = getCoordinates(color, targetStep, tokenId);
+    const cellEl = getCellElement(coord.r, coord.c);
+    if (!cellEl) return;
+
+    const trackIdx = getTrackIndexForStep(color, targetStep);
+    const captures = findCapturableOpponents(tokens, players, color, trackIdx);
+    cellEl.classList.add(captures.length > 0 ? 'target-capture' : 'target-preview');
+}
+
+function renderBoardTokens() {
+    clearMovePreview();
+    document.querySelectorAll('.token, .token-stack, .stack-count-badge').forEach(el => el.remove());
+
+    const cellGroups = {};
+    const shieldCounts = {};
+
+    for (const color of COLORS_ORDER) {
+        if (!players[color]?.active) continue;
+        tokens[color].forEach((step, id) => {
+            if (step >= 1 && step <= TRACK_END_STEP) {
+                const tIdx = getTrackIndexForStep(color, step);
+                if (tIdx !== -1 && !SAFE_TRACK_INDICES.has(tIdx)) {
+                    const sKey = `${color}_${tIdx}`;
+                    shieldCounts[sKey] = (shieldCounts[sKey] || 0) + 1;
+                }
+            }
+            const coord = getCoordinates(color, step, id);
+            const key = `${coord.r}_${coord.c}`;
+            if (!cellGroups[key]) cellGroups[key] = [];
+            cellGroups[key].push({ color, id, step });
+        });
+    }
+
+    for (const key of Object.keys(cellGroups)) {
+        const list = cellGroups[key];
+        const [r, c] = key.split('_').map(Number);
+        const cellEl = getCellElement(r, c);
+        if (!cellEl) continue;
+
+        const makeTokenEl = item => {
+            const trackIdx = getTrackIndexForStep(item.color, item.step);
+            const isShielded = trackIdx !== -1 && (shieldCounts[`${item.color}_${trackIdx}`] || 0) >= 2;
+            return createTokenDOMElement(item.color, item.id, isShielded);
+        };
+
+        if (list.length === 1) {
+            cellEl.appendChild(makeTokenEl(list[0]));
+        } else {
+            const stack = document.createElement('div');
+            stack.className = list.length > 4 ? 'token-stack token-stack-dense' : 'token-stack';
+            list.forEach(item => stack.appendChild(makeTokenEl(item)));
+            cellEl.appendChild(stack);
+            if (list.length >= 3) {
+                const badge = document.createElement('span');
+                badge.className = 'stack-count-badge';
+                badge.textContent = String(list.length);
+                cellEl.appendChild(badge);
+            }
+        }
+    }
+
+    if (!isMovingToken && !isAnimatingOnlineEvent) {
+        updateMovableHighlightsOnly();
     }
 }
 
-let numLocalPlayers = 4;
-function setLocalPlayersCount(count) {
-    numLocalPlayers = count;
-    $('#local-setup-panel .count-btn').removeClass('selected');
-    $(`#local-setup-panel .count-btn:contains("${count}")`).addClass('selected');
+function createTokenDOMElement(color, id, isShielded) {
+    const tokenEl = document.createElement('span');
+    tokenEl.className = isShielded ? `token ${color} token-shield` : `token ${color}`;
+    tokenEl.dataset.color = color;
+    tokenEl.dataset.tokenId = String(id);
+
+    tokenEl.addEventListener('click', () => {
+        if (!canLocalHumanMove(color)) return;
+        selectTokenToMove(id);
+    });
+    tokenEl.addEventListener('mouseenter', () => showMovePreview(color, id));
+    tokenEl.addEventListener('mouseleave', clearMovePreview);
+    return tokenEl;
 }
 
-let numAIPlayers = 1;
-function setAICount(count) {
-    numAIPlayers = count;
-    $('#ai-setup-panel .count-btn').removeClass('selected');
-    $(`#ai-setup-panel .count-btn:contains("${count}")`).addClass('selected');
+// ==========================================================================
+// HUD, Turn UI & Setup Modals
+// ==========================================================================
+
+function canLocalHumanMove(color) {
+    if (!gameStarted || gameFinished || !hasRolled || turnForfeited) return false;
+    if (isRolling || isMovingToken || isSubmittingOnlineMove || isAnimatingOnlineEvent) return false;
+    if (color !== currentTurn || players[color]?.isAI) return false;
+    if (gameMode === 'online' && currentTurn !== myColorRole) return false;
+    return true;
 }
 
-function startLudoGame() {
-    // Check mode
-    const activePanelId = $('.setup-subpanel:visible').attr('id');
-    if (activePanelId === 'ai-setup-panel') {
-        gameMode = 'ai';
-        players.green = { name: 'Player 1', isAI: false, active: true };
-        players.yellow = { name: 'CPU 1', isAI: true, active: numAIPlayers >= 1 };
-        players.blue = { name: 'CPU 2', isAI: true, active: numAIPlayers >= 2 };
-        players.red = { name: 'CPU 3', isAI: true, active: numAIPlayers >= 3 };
-    } else if (activePanelId === 'local-setup-panel') {
-        gameMode = 'local';
-        players.green = { name: 'Player 1 (Green)', isAI: false, active: true };
-        players.yellow = { name: 'Player 2 (Yellow)', isAI: false, active: true };
-        players.blue = { name: 'Player 3 (Blue)', isAI: false, active: numLocalPlayers >= 3 };
-        players.red = { name: 'Player 4 (Red)', isAI: false, active: numLocalPlayers >= 4 };
+function canLocalHumanRoll() {
+    if (!gameStarted || gameFinished || hasRolled || turnForfeited) return false;
+    if (isRolling || isMovingToken || isSubmittingOnlineMove || isAnimatingOnlineEvent) return false;
+    if (players[currentTurn]?.isAI) return false;
+    if (gameMode === 'online' && currentTurn !== myColorRole) return false;
+    return true;
+}
+
+function updateDiceUI(val) {
+    const dice3d = document.getElementById('dice-3d');
+    if (!dice3d) return;
+    for (let i = 1; i <= 6; i++) {
+        dice3d.classList.remove(`show-${i}`);
     }
-
-    // Initialize clean token positions
-    tokens = {
-        green:  [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-        yellow: [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-        blue:   [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ],
-        red:    [ { id: 0, step: 0 }, { id: 1, step: 0 }, { id: 2, step: 0 }, { id: 3, step: 0 } ]
-    };
-
-    currentTurn = 'green';
-    diceValue = 0;
-    hasRolled = false;
-    consecutiveSixes = 0;
-    gameFinished = false;
-
-    $('#setup-modal').hide();
-    $('#mode-badge').text(gameMode.toUpperCase());
-    
-    logToHUD("Ludo match started! Green rolls first.");
-    setupPlayersUI();
-    renderBoardTokens();
+    dice3d.classList.add(`show-${val}`);
 }
 
 function setupPlayersUI() {
-    colorsOrder.forEach(color => {
-        const row = $(`.player-row[data-color="${color}"]`);
-        if (players[color].active) {
-            row.show();
-            row.find('.name').text(players[color].name);
-            row.find('.status').text(color === currentTurn ? 'ROLLING...' : 'WAITING');
+    COLORS_ORDER.forEach(color => {
+        const row = document.querySelector(`.player-row[data-color="${color}"]`);
+        if (!row) return;
+        if (players[color]?.active) {
+            row.style.display = 'flex';
+            const nameEl = row.querySelector('.name');
+            if (nameEl) nameEl.textContent = players[color].name;
         } else {
-            row.hide();
+            row.style.display = 'none';
         }
     });
     highlightActiveTurnUI();
 }
 
 function highlightActiveTurnUI() {
-    $('.player-row').removeClass('active');
-    $(`.player-row[data-color="${currentTurn}"]`).addClass('active');
-    
-    // Set banner color
-    const banner = document.getElementById('dice-banner-color');
-    banner.innerText = `${currentTurn.toUpperCase()}'S TURN`;
-    banner.style.color = currentTurn === 'green' ? '#00ff66' : currentTurn === 'yellow' ? '#dfc06f' : currentTurn === 'blue' ? '#00ccff' : '#ff0146';
-    
-    // Disable/Enable Roll Button
-    const rollBtn = document.getElementById('roll-btn');
-    if (gameMode === 'online') {
-        rollBtn.disabled = (currentTurn !== myColorRole || hasRolled || isRolling);
-    } else {
-        rollBtn.disabled = (players[currentTurn].isAI || hasRolled || isRolling);
-    }
-}
+    document.querySelectorAll('.player-row').forEach(r => r.classList.remove('active'));
+    const activeRow = document.querySelector(`.player-row[data-color="${currentTurn}"]`);
+    if (activeRow) activeRow.classList.add('active');
 
-// 6. Token Rendering Engine
-function renderBoardTokens() {
-    // Clear old tokens and stack containers
-    document.querySelectorAll('.token').forEach(el => el.remove());
-    document.querySelectorAll('.token-stack').forEach(el => el.remove());
-
-    // Group active tokens by cell coordinate to stack overlays
-    let cellGroups = {};
-
-    colorsOrder.forEach(color => {
-        if (!players[color].active) return;
-
-        tokens[color].forEach(token => {
-            let coord = getCoordinates(color, token.step, token.id);
-            let key = `${coord.r}_${coord.c}`;
-            if (!cellGroups[key]) cellGroups[key] = [];
-            cellGroups[key].push({ color, id: token.id, step: token.step });
-        });
-    });
-
-    // Append tokens to DOM
-    Object.keys(cellGroups).forEach(key => {
-        let list = cellGroups[key];
-        let [r, c] = key.split('_').map(Number);
-        
-        let cellEl = getCellElement(r, c);
-        if (!cellEl) return;
-
-        if (list.length === 1) {
-            // Render single token directly
-            let item = list[0];
-            let tokenEl = createTokenDOMElement(item.color, item.id);
-            cellEl.appendChild(tokenEl);
+    COLORS_ORDER.forEach(color => {
+        if (!players[color]?.active) return;
+        const statusEl = document.querySelector(`.player-row[data-color="${color}"] .status`);
+        if (!statusEl) return;
+        if (gameFinished) {
+            statusEl.textContent = color === currentTurn ? 'WINNER!' : 'FINISHED';
+        } else if (color === currentTurn) {
+            if (turnForfeited) {
+                statusEl.textContent = 'FORFEIT!';
+            } else if (hasRolled) {
+                statusEl.textContent = players[color].isAI ? 'THINKING...' : 'MOVING...';
+            } else {
+                statusEl.textContent = 'ROLLING...';
+            }
         } else {
-            // Render stacked tokens wrapper
-            let stack = document.createElement('div');
-            stack.className = 'token-stack';
-            list.forEach(item => {
-                let tokenEl = createTokenDOMElement(item.color, item.id);
-                stack.appendChild(tokenEl);
-            });
-            cellEl.appendChild(stack);
+            statusEl.textContent = 'WAITING';
         }
     });
 
-    highlightMovableTokens();
-}
-
-function getCellElement(r, c) {
-    // Check if in yard pockets
-    let spot = document.querySelector(`.home-spot[data-color]`);
-    // Pockets are in yards
-    let pockets = document.querySelectorAll(`.home-spot`);
-    for (let p of pockets) {
-        let parentYard = p.parentElement;
-        let yardCol = parseInt(parentYard.style.gridColumnStart);
-        let yardRow = parseInt(parentYard.style.gridRowStart);
-        let pocketCol = parseInt(p.dataset.spotId) % 2;
-        let pocketRow = Math.floor(parseInt(p.dataset.spotId) / 2);
-        
-        // Exact coordinate check
-        let spotCoord = YARD_SPOTS[p.dataset.color][p.dataset.spotId];
-        if (spotCoord.r === r && spotCoord.c === c) {
-            return p;
-        }
+    const banner = document.getElementById('dice-banner-color');
+    if (banner) {
+        banner.textContent = `${currentTurn.toUpperCase()}'S TURN`;
+        banner.style.color = COLOR_HEX[currentTurn] || '#dfc06f';
     }
 
-    // Check normal cells
-    return document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+    const rollBtn = document.getElementById('roll-btn');
+    const diceContainer = document.getElementById('dice-container');
+    const isDisabled = !canLocalHumanRoll();
+    if (rollBtn) rollBtn.disabled = isDisabled;
+    if (diceContainer) diceContainer.classList.toggle('dice-disabled', isDisabled);
 }
 
-function createTokenDOMElement(color, id) {
-    let tokenEl = document.createElement('span');
-    tokenEl.className = `token ${color}`;
-    tokenEl.dataset.color = color;
-    tokenEl.dataset.tokenId = id;
+function updateMovableHighlightsOnly() {
+    document.querySelectorAll('.token').forEach(el => el.classList.remove('movable'));
+    if (!canLocalHumanMove(currentTurn)) return [];
 
-    // Attach click handler if it's the active player's turn
-    tokenEl.addEventListener('click', () => {
-        if (isRolling || gameFinished) return;
-        if (gameMode === 'online' && currentTurn !== myColorRole) return;
-        if (currentTurn === color && hasRolled && !players[color].isAI) {
-            selectTokenToMove(id);
-        }
+    const movable = getMovableTokenIds(tokens, currentTurn, diceValue);
+    movable.forEach(id => {
+        const el = document.querySelector(`.token[data-color="${currentTurn}"][data-token-id="${id}"]`);
+        if (el) el.classList.add('movable');
     });
-
-    return tokenEl;
+    return movable;
 }
 
-function getCoordinates(color, step, id) {
-    // Step 0: In Yard
-    if (step === 0) {
-        return YARD_SPOTS[color][id];
-    }
-    
-    // Step 57: Center Home reached
-    if (step === 57) {
-        return CENTER_HOMES[color];
-    }
+function scheduleSingleChoiceAutoMove(movable) {
+    if (!Array.isArray(movable) || movable.length === 0) return;
+    if (!canLocalHumanMove(currentTurn)) return;
 
-    // Steps 52-56: Home Run
-    if (step >= 52 && step <= 56) {
-        return HOME_PATHS[color][step - 52];
+    const steps = movable.map(id => tokens[currentTurn][id]);
+    const allSameStep = steps.every(s => s === steps[0]);
+    if (movable.length === 1 || allSameStep) {
+        const chosenId = movable[0];
+        scheduleTimer(() => {
+            if (!canLocalHumanMove(currentTurn)) return;
+            const currentMovable = getMovableTokenIds(tokens, currentTurn, diceValue);
+            if (currentMovable.includes(chosenId)) {
+                selectTokenToMove(chosenId);
+            }
+        }, AUTO_MOVE_DELAY_MS);
     }
-
-    // Steps 1-51: Clockwise Track
-    let startIndex = offsets[color];
-    let trackIndex = (startIndex + step - 1) % 52;
-    return TRACK[trackIndex];
 }
 
-// 7. Dice Controller
-function triggerDiceRoll() {
-    if (hasRolled || isRolling || gameFinished) return;
-    
-    // If online mode, check permissions
-    if (gameMode === 'online' && currentTurn !== myColorRole) return;
+function setPlayMode(mode) {
+    document.querySelectorAll('.setup-subpanel').forEach(p => { p.style.display = 'none'; });
+    document.querySelectorAll('.mode-select-btn').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.mode === mode);
+    });
+    const errBox = document.getElementById('online-setup-error');
+    if (errBox) errBox.style.display = 'none';
+
+    const panelId = mode === 'ai' ? 'ai-setup-panel' : mode === 'local' ? 'local-setup-panel' : 'online-setup-panel';
+    const panel = document.getElementById(panelId);
+    if (panel) panel.style.display = 'block';
+
+    if (mode === 'online') {
+        refreshReconnectBanner();
+    }
+}
+
+function refreshReconnectBanner() {
+    const saved = getSavedRoomSession();
+    const banner = document.getElementById('reconnect-banner');
+    const label = document.getElementById('reconnect-label');
+    const nameInput = document.getElementById('player-name-input');
+    if (nameInput && !nameInput.value && saved.name) {
+        nameInput.value = saved.name;
+    }
+    if (banner && label) {
+        if (saved.code && /^[A-Z]{4}$/.test(saved.code)) {
+            label.textContent = `Resume room ${saved.code}`;
+            banner.style.display = 'flex';
+        } else {
+            banner.style.display = 'none';
+        }
+    }
+}
+
+function showOnlineFormError(msg) {
+    const errBox = document.getElementById('online-setup-error');
+    if (errBox) {
+        errBox.textContent = msg;
+        errBox.style.display = 'block';
+    } else {
+        logToHUD(msg);
+    }
+}
+
+function resetHUDForMenu() {
+    matchGen++;
+    clearPendingTimers();
+    if (unsubscribeRoom) {
+        unsubscribeRoom();
+        unsubscribeRoom = null;
+    }
+    roomDocRef = null;
+    roomCode = '';
+    myColorRole = '';
+    isLobbyLeader = false;
+    lastAppliedEventSeq = null;
+    queuedOnlineSnapshot = null;
+
+    gameStarted = false;
+    gameFinished = false;
+    isRolling = false;
+    isMovingToken = false;
+    isSubmittingOnlineMove = false;
+    isAnimatingOnlineEvent = false;
+    hasRolled = false;
+    turnForfeited = false;
+    consecutiveSixes = 0;
+
+    tokens = createInitialTokensMap();
+    renderBoardTokens();
+    updateDiceUI(1);
+
+    const quitBtn = document.getElementById('quit-match-btn');
+    if (quitBtn) quitBtn.style.display = 'none';
+    const timerPill = document.getElementById('turn-timer-pill');
+    if (timerPill) timerPill.style.display = 'none';
+    const skipBtn = document.getElementById('skip-afk-btn');
+    if (skipBtn) skipBtn.style.display = 'none';
+    const modeBadge = document.getElementById('mode-badge');
+    if (modeBadge) modeBadge.textContent = 'SELECT MODE';
+
+    document.getElementById('lobby-modal').style.display = 'none';
+    document.getElementById('end-modal').style.display = 'none';
+    document.getElementById('setup-modal').style.display = 'flex';
+    refreshReconnectBanner();
+}
+
+// ==========================================================================
+// Local & AI Game Flow
+// ==========================================================================
+
+function startLocalOrAIMatch(mode) {
+    matchGen++;
+    clearPendingTimers();
+    gameMode = mode;
+
+    // 2-player matches use opposite corners (Green & Blue) for symmetric distance
+    if (mode === 'ai') {
+        players = {
+            green:  { name: 'Player 1', isAI: false, active: true, uid: myUid },
+            yellow: { name: 'CPU 1', isAI: true, active: numAIPlayers >= 2, uid: 'cpu_yellow' },
+            blue:   { name: numAIPlayers >= 2 ? 'CPU 2' : 'CPU 1', isAI: true, active: true, uid: 'cpu_blue' },
+            red:    { name: 'CPU 3', isAI: true, active: numAIPlayers >= 3, uid: 'cpu_red' }
+        };
+    } else {
+        players = {
+            green:  { name: 'Player 1 (Green)', isAI: false, active: true, uid: 'local_green' },
+            yellow: { name: numLocalPlayers >= 3 ? 'Player 2 (Yellow)' : 'Empty', isAI: false, active: numLocalPlayers >= 3, uid: 'local_yellow' },
+            blue:   { name: numLocalPlayers === 2 ? 'Player 2 (Blue)' : 'Player 3 (Blue)', isAI: false, active: true, uid: 'local_blue' },
+            red:    { name: 'Player 4 (Red)', isAI: false, active: numLocalPlayers >= 4, uid: 'local_red' }
+        };
+    }
+
+    tokens = createInitialTokensMap();
+    currentTurn = 'green';
+    diceValue = 1;
+    hasRolled = false;
+    consecutiveSixes = 0;
+    turnForfeited = false;
+    isRolling = false;
+    isMovingToken = false;
+    isSubmittingOnlineMove = false;
+    isAnimatingOnlineEvent = false;
+    gameStarted = true;
+    gameFinished = false;
+
+    document.getElementById('setup-modal').style.display = 'none';
+    document.getElementById('mode-badge').textContent = mode === 'ai' ? 'VS COMPUTER' : 'LOCAL PASS & PLAY';
+    const quitBtn = document.getElementById('quit-match-btn');
+    if (quitBtn) {
+        quitBtn.textContent = 'MENU';
+        quitBtn.style.display = 'inline-block';
+    }
+    updateDiceUI(1);
+    clearGameLogs();
+    logToHUD('Ludo match started! Green rolls first.');
+    setupPlayersUI();
+    renderBoardTokens();
+}
+
+function triggerDiceRoll(isAuto = false) {
+    if (!gameStarted || hasRolled || turnForfeited || isRolling || isMovingToken || isSubmittingOnlineMove || isAnimatingOnlineEvent || gameFinished) return;
+    if (!isAuto && players[currentTurn]?.isAI) return;
+
+    if (gameMode === 'online') {
+        const canHostRollAI = isLobbyLeader && players[currentTurn]?.isAI;
+        if (currentTurn !== myColorRole && !canHostRollAI) return;
+    }
 
     isRolling = true;
     hasRolled = false;
+    highlightActiveTurnUI();
 
-    // Roll animation class
     const diceEl = document.getElementById('dice-container');
-    diceEl.classList.add('dice-rolling');
-    
-    // Trigger roll sound
-    if (window.parent && window.parent.playLaserSound) {
-        window.parent.playLaserSound();
-    } else if (window.playLaserSound) {
-        window.playLaserSound();
-    }
+    if (diceEl) diceEl.classList.add('dice-rolling');
+    playRollSound();
 
-    setTimeout(() => {
-        diceEl.classList.remove('dice-rolling');
-        
-        // Random 1 to 6
-        diceValue = Math.floor(Math.random() * 6) + 1;
-        updateDiceUI(diceValue);
-        
+    const rollGen = matchGen;
+    scheduleTimer(() => {
+        if (rollGen !== matchGen || !gameStarted || gameFinished) {
+            isRolling = false;
+            if (diceEl) diceEl.classList.remove('dice-rolling');
+            return;
+        }
+        if (diceEl) diceEl.classList.remove('dice-rolling');
+
+        const rolled = Math.floor(Math.random() * 6) + 1;
+        diceValue = rolled;
+        updateDiceUI(rolled);
         isRolling = false;
-        hasRolled = true;
-        
-        logToHUD(`${currentTurn.toUpperCase()} rolled a ${diceValue}!`);
 
         if (gameMode === 'online') {
-            // Write dice roll value to Firestore room doc
-            updateOnlineRoomRoll(diceValue);
+            submitOnlineRoll(rolled);
         } else {
-            processDiceResult();
+            hasRolled = true;
+            highlightActiveTurnUI();
+            logToHUD(`${currentTurn.toUpperCase()} rolled a ${rolled}!`);
+            processOfflineDiceResult();
         }
-    }, 850);
+    }, DICE_ROLL_MS);
 }
 
-function updateDiceUI(val) {
-    const dice3d = document.getElementById('dice-3d');
-    
-    // Remove any existing show-* class
-    for (let i = 1; i <= 6; i++) {
-        dice3d.classList.remove(`show-${i}`);
-    }
-    
-    // Apply the new face class
-    dice3d.classList.add(`show-${val}`);
-}
-
-function processDiceResult() {
-    // Check consecutive sixes
+function processOfflineDiceResult() {
     if (diceValue === 6) {
         consecutiveSixes++;
-        if (consecutiveSixes === 3) {
-            logToHUD(`Three 6s rolled in a row! Turn forfeited.`);
+        if (consecutiveSixes >= MAX_CONSECUTIVE_SIXES) {
+            turnForfeited = true;
             consecutiveSixes = 0;
-            switchTurn();
+            highlightActiveTurnUI();
+            logToHUD('Three 6s rolled in a row! Turn forfeited.');
+            scheduleTimer(switchOfflineTurn, TURN_PAUSE_MS);
             return;
         }
     } else {
         consecutiveSixes = 0;
     }
 
-    // Fetch movable tokens
-    let movable = getMovableTokensList(currentTurn, diceValue);
-
+    const movable = getMovableTokenIds(tokens, currentTurn, diceValue);
     if (movable.length === 0) {
-        logToHUD(`No valid moves possible.`);
-        setTimeout(switchTurn, 1000);
+        turnForfeited = true;
+        highlightActiveTurnUI();
+        logToHUD('No valid moves possible.');
+        scheduleTimer(switchOfflineTurn, TURN_PAUSE_MS);
+        return;
+    }
+
+    if (players[currentTurn]?.isAI) {
+        scheduleTimer(() => {
+            const aiChoice = selectBestAIMove(tokens, players, currentTurn, movable, diceValue);
+            if (aiChoice !== null) {
+                executeOfflineTokenMove(currentTurn, aiChoice);
+            }
+        }, 720);
     } else {
-        highlightMovableTokens();
-        // If CPU turn, let AI process the move
-        if (players[currentTurn].isAI) {
-            setTimeout(() => {
-                let aiMove = selectAIMove(currentTurn, movable, diceValue);
-                executeTokenMove(currentTurn, aiMove);
-            }, 800);
-        }
+        const renderedMovable = updateMovableHighlightsOnly();
+        scheduleSingleChoiceAutoMove(renderedMovable);
     }
 }
-
-function getMovableTokensList(color, roll) {
-    let list = [];
-    tokens[color].forEach(t => {
-        // Reached home: locked
-        if (t.step === 57) return;
-
-        // In yard (step 0): requires a 6 to exit
-        if (t.step === 0) {
-            if (roll === 6) list.push(t.id);
-            return;
-        }
-
-        // Inside home path: requires exact roll to land on 57
-        if (t.step + roll <= 57) {
-            list.push(t.id);
-        }
-    });
-    return list;
-}
-
-function highlightMovableTokens() {
-    // Clear all highlights
-    document.querySelectorAll('.token').forEach(el => el.classList.remove('movable'));
-
-    if (!hasRolled || isRolling || gameFinished) return;
-    if (gameMode === 'online' && currentTurn !== myColorRole) return;
-
-    let movable = getMovableTokensList(currentTurn, diceValue);
-    movable.forEach(id => {
-        let tokenEl = document.querySelector(`.token[data-color="${currentTurn}"][data-token-id="${id}"]`);
-        if (tokenEl) tokenEl.classList.add('movable');
-    });
-
-    // Auto-Move Basic Intelligence (for human players)
-    if (!players[currentTurn].isAI && movable.length > 0) {
-        let autoMove = false;
-        
-        // Case 1: Only 1 token can legally move
-        if (movable.length === 1) {
-            autoMove = true;
-        } 
-        // Case 2: Multiple tokens can move, but they are all in the exact same spot (e.g. yard or stacked)
-        else {
-            let firstStep = tokens[currentTurn].find(t => t.id === movable[0]).step;
-            let allSame = movable.every(id => tokens[currentTurn].find(t => t.id === id).step === firstStep);
-            if (allSame) autoMove = true;
-        }
-
-        if (autoMove) {
-            setTimeout(() => {
-                // Execute move if the player hasn't already clicked it manually
-                if (document.querySelectorAll('.token.movable').length > 0) {
-                    selectTokenToMove(movable[0]);
-                }
-            }, 400);
-        }
-    }
-}
-
-// 8. Token Move Execution (with sliding step-by-step path transitions!)
-let isMovingToken = false;
 
 function selectTokenToMove(id) {
-    if (isMovingToken) return;
+    if (!canLocalHumanMove(currentTurn)) return;
+    const movable = getMovableTokenIds(tokens, currentTurn, diceValue);
+    if (!movable.includes(id)) return;
 
-    let movable = getMovableTokensList(currentTurn, diceValue);
-    if (movable.includes(id)) {
-        if (gameMode === 'online') {
-            updateOnlineRoomMove(id);
-        } else {
-            executeTokenMove(currentTurn, id);
-        }
+    if (gameMode === 'online') {
+        submitOnlineMove(id);
+    } else {
+        executeOfflineTokenMove(currentTurn, id);
     }
 }
 
-function executeTokenMove(color, id) {
+function animateTokenPath(color, tokenId, fromStep, toStep, onDone) {
+    let step = fromStep;
+    const gen = matchGen;
+
+    function tick() {
+        if (gen !== matchGen) return;
+        if (step >= toStep) {
+            onDone();
+            return;
+        }
+        step = step === 0 ? 1 : step + 1;
+        tokens[color][tokenId] = step;
+        renderBoardTokens();
+        playStepSound();
+        scheduleTimer(tick, STEP_ANIM_MS);
+    }
+    tick();
+}
+
+function executeOfflineTokenMove(color, tokenId) {
+    const outcome = computeMoveOutcome(tokens, players, color, tokenId, diceValue);
+    if (!outcome) return;
+
     isMovingToken = true;
-    let token = tokens[color].find(t => t.id === id);
-    let startStep = token.step;
-    let targetStep = startStep === 0 ? 1 : startStep + diceValue;
-    
-    // Clear highlights
+    clearMovePreview();
+    highlightActiveTurnUI();
     document.querySelectorAll('.token').forEach(el => el.classList.remove('movable'));
 
-    // Animate token sliding step-by-step
-    animateStepMovement(color, id, startStep, targetStep, () => {
-        token.step = targetStep;
+    animateTokenPath(color, tokenId, outcome.fromStep, outcome.toStep, () => {
+        tokens = outcome.nextTokens;
         isMovingToken = false;
-        
-        // Handle board events post placement
-        let coord = getCoordinates(color, targetStep, id);
-        let captured = checkOpponentCapture(color, coord.r, coord.c);
-        
-        let hasWonMatch = checkPlayerVictory(color);
-        if (hasWonMatch) {
+
+        if (outcome.capturedList.length > 0) {
+            playCaptureSound();
+            outcome.capturedList.forEach(cap => {
+                logToHUD(`${players[color].name} captured ${players[cap.color].name}'s token!`);
+            });
+        }
+        renderBoardTokens();
+
+        if (outcome.won) {
             announceVictory(color);
             return;
         }
 
-        // Roll again on 6, capture, or home goal!
-        if (diceValue === 6 || captured || targetStep === 57) {
+        if (outcome.rollAgain) {
             logToHUD(`${players[color].name} earns an extra roll!`);
             hasRolled = false;
+            turnForfeited = false;
             highlightActiveTurnUI();
-            
-            // Auto roll if AI player
-            if (players[color].isAI) {
-                setTimeout(triggerDiceRoll, 1000);
+            if (players[color]?.isAI) {
+                scheduleTimer(() => triggerDiceRoll(true), 800);
             }
         } else {
-            switchTurn();
+            switchOfflineTurn();
         }
     });
 }
 
-function animateStepMovement(color, id, current, target, callback) {
-    if (current === target) {
-        callback();
-        return;
-    }
-
-    // Step increments
-    let nextStep = current === 0 ? 1 : current + 1;
-    let tokenState = tokens[color].find(t => t.id === id);
-    tokenState.step = nextStep;
-
-    // Redraw screen on this frame
-    renderBoardTokens();
-    
-    // Step sound
-    if (window.parent && window.parent.playLaserSound) {
-        window.parent.playLaserSound();
-    }
-
-    setTimeout(() => {
-        animateStepMovement(color, id, nextStep, target, callback);
-    }, 150); // 150ms per step slide
-}
-
-function checkOpponentCapture(color, r, c) {
-    // Star cells/Start cells are safe
-    const trackIndex = TRACK.findIndex(cell => cell.r === r && cell.c === c);
-    if (safeIndices.includes(trackIndex)) return false;
-
-    let captured = false;
-
-    colorsOrder.forEach(oppColor => {
-        if (oppColor === color || !players[oppColor].active) return;
-
-        tokens[oppColor].forEach(t => {
-            let coord = getCoordinates(oppColor, t.step, t.id);
-            if (coord.r === r && coord.c === c) {
-                // Send back to home yard
-                t.step = 0;
-                captured = true;
-                logToHUD(`${players[color].name} captured ${players[oppColor].name}'s token!`);
-                
-                if (window.parent && window.parent.playExplosionSound) {
-                    window.parent.playExplosionSound();
-                } else if (window.playExplosionSound) {
-                    window.playExplosionSound();
-                }
-            }
-        });
-    });
-
-    if (captured) {
-        renderBoardTokens();
-    }
-    return captured;
-}
-
-function checkPlayerVictory(color) {
-    // Player wins if all 4 tokens have reached step 57
-    return tokens[color].every(t => t.step === 57);
-}
-
-function announceVictory(color) {
-    gameFinished = true;
-    if (window.parent && window.parent.playCoinSound) {
-        window.parent.playCoinSound();
-    } else if (window.playCoinSound) {
-        window.playCoinSound();
-    }
-
-    $('#end-modal-title').text(`${color.toUpperCase()} VICTORIOUS!`);
-    $('#end-modal-message').text(`${players[color].name} has won the match!`);
-    $('#end-modal').show();
-
-    // Send final score to the parent iframe storefront container
-    window.parent.postMessage({
-        type: 'FINIXX_GAME_OVER',
-        game: 'ludo',
-        score: 1000
-    }, '*');
-}
-
-function switchTurn() {
+function switchOfflineTurn() {
+    clearPendingTimers();
     if (gameFinished) return;
-    
-    let currentIndex = colorsOrder.indexOf(currentTurn);
-    let nextIndex = currentIndex;
-    
-    // Cycle until finding next active player
-    do {
-        nextIndex = (nextIndex + 1) % 4;
-        currentTurn = colorsOrder[nextIndex];
-    } while (!players[currentTurn].active);
-    
+    currentTurn = getNextActiveColor(players, currentTurn);
     hasRolled = false;
+    turnForfeited = false;
     consecutiveSixes = 0;
-    
+
     logToHUD(`${players[currentTurn].name}'s turn.`);
     highlightActiveTurnUI();
 
-    // Auto roll if AI
-    if (players[currentTurn].isAI) {
-        setTimeout(triggerDiceRoll, 1000);
+    if (players[currentTurn]?.isAI) {
+        scheduleTimer(() => triggerDiceRoll(true), 800);
     }
 }
 
-// 9. AI Pathing Logic
-function selectAIMove(color, movableIds, roll) {
-    // Heuristic analysis to pick best token to move:
-    // 1. Exiting Home Yard is extremely high priority
-    if (roll === 6) {
-        let yardTokenId = movableIds.find(id => tokens[color].find(t => t.id === id).step === 0);
-        if (yardTokenId !== undefined) return yardTokenId;
+function announceVictory(color) {
+    if (gameFinished) return;
+    matchGen++;
+    clearPendingTimers();
+    gameFinished = true;
+    isRolling = false;
+    isMovingToken = false;
+    isAnimatingOnlineEvent = false;
+    highlightActiveTurnUI();
+    playVictorySound();
+
+    if (gameMode === 'online') {
+        clearSavedRoomSession();
     }
 
-    // 2. Prioritize capturing opponent tokens
-    for (let id of movableIds) {
-        let token = tokens[color].find(t => t.id === id);
-        let targetStep = token.step + roll;
-        let coord = getCoordinates(color, targetStep, id);
-        
-        // Simulate landing checks
-        const trackIndex = TRACK.findIndex(cell => cell.r === coord.r && cell.c === coord.c);
-        if (!safeIndices.includes(trackIndex)) {
-            let canCapture = false;
-            colorsOrder.forEach(opp => {
-                if (opp !== color) {
-                    tokens[opp].forEach(oppToken => {
-                        let oppCoord = getCoordinates(opp, oppToken.step, oppToken.id);
-                        if (oppCoord.r === coord.r && oppCoord.c === coord.c) {
-                            canCapture = true;
-                        }
-                    });
-                }
-            });
-            if (canCapture) return id;
+    const titleEl = document.getElementById('end-modal-title');
+    const msgEl = document.getElementById('end-modal-message');
+    if (titleEl) titleEl.textContent = `${color.toUpperCase()} VICTORIOUS!`;
+    if (msgEl) msgEl.textContent = `${players[color]?.name || color} has won the match!`;
+    document.getElementById('end-modal').style.display = 'flex';
+
+    // Only ranked modes (AI or Online) submit leaderboard results; Local Pass & Play stays unranked
+    if (gameMode !== 'local') {
+        const wonByHuman = gameMode === 'online' ? (color === myColorRole) : !players[color]?.isAI;
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+                type: 'FINIXX_GAME_OVER',
+                game: 'ludo',
+                score: wonByHuman ? 1000 : 0
+            }, window.location.origin);
         }
     }
-
-    // 3. Prioritize landing on safety cells
-    for (let id of movableIds) {
-        let token = tokens[color].find(t => t.id === id);
-        let targetStep = token.step + roll;
-        let coord = getCoordinates(color, targetStep, id);
-        const trackIndex = TRACK.findIndex(cell => cell.r === coord.r && cell.c === coord.c);
-        if (safeIndices.includes(trackIndex)) return id;
-    }
-
-    // 4. Prioritize tokens entering home lane/goal
-    for (let id of movableIds) {
-        let token = tokens[color].find(t => t.id === id);
-        let targetStep = token.step + roll;
-        if (targetStep === 57) return id; // direct goal!
-        if (token.step < 52 && targetStep >= 52) return id; // enter safe path
-    }
-
-    // 5. Default: Advance the token that is closest to home
-    let bestId = movableIds[0];
-    let maxStep = -1;
-    movableIds.forEach(id => {
-        let step = tokens[color].find(t => t.id === id).step;
-        if (step > maxStep) {
-            maxStep = step;
-            bestId = id;
-        }
-    });
-    return bestId;
 }
 
-// 10. Firestore Online Multiplayer Synchronization Logic
-function createOnlineRoom() {
+// ==========================================================================
+// Online Multiplayer Sync (Transactional & Minimal Reads/Writes)
+// ==========================================================================
+
+async function handleCreateRoom() {
     if (!db) {
-        alert("Firestore backend unavailable!");
+        showOnlineFormError('Firestore backend unavailable!');
         return;
     }
-    
-    let name = $('#player-name-input').val().trim();
-    if (!name) {
-        alert("Please enter a nickname!");
-        return;
+    myUid = ensureClientIdentity();
+    const name = sanitizeNickname(document.getElementById('player-name-input')?.value);
+    const btn = document.getElementById('create-room-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await createOnlineRoomRecord(db, name, myUid);
+        myPlayerName = res.name;
+        roomCode = res.code;
+        roomDocRef = res.ref;
+        myColorRole = res.role;
+        isLobbyLeader = res.isHost;
+        openOnlineRoomListener();
+    } catch (err) {
+        showOnlineFormError(err?.message || 'Failed to create room.');
+    } finally {
+        if (btn) btn.disabled = false;
     }
-    
-    myPlayerName = name;
-    
-    // Generate 4-letter code
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // exclude ambiguous letters
-    let code = '';
-    for (let i = 0; i < 4; i++) {
-        code += letters.charAt(Math.floor(Math.random() * letters.length));
-    }
-    
-    roomCode = code;
-    myColorRole = 'green'; // Creator is Green
-    isLobbyLeader = true;
-    
-    roomDocRef = db.collection('ludo_rooms').doc(roomCode);
-    
-    let initialTokens = {
-        green:  [0, 0, 0, 0],
-        yellow: [0, 0, 0, 0],
-        blue:   [0, 0, 0, 0],
-        red:    [0, 0, 0, 0]
-    };
-    
-    let initialPlayersList = [
-        { name: myPlayerName, color: 'green', isAI: false, active: true }
-    ];
-    
-    roomDocRef.set({
-        code: roomCode,
-        playersList: initialPlayersList,
-        status: 'waiting',
-        currentTurn: 'green',
-        diceValue: 1,
-        hasRolled: false,
-        tokens: initialTokens,
-        lastMove: null,
-        timestamp: firebase.firestore.FieldValue.serverTimestamp()
-    }).then(() => {
-        setupLobbyUI();
-    }).catch(err => {
-        console.error("Room creation error:", err);
-        alert("Failed to create room: " + err.message);
-    });
 }
 
-function joinOnlineRoom() {
+async function handleJoinRoom(overrideCode) {
     if (!db) {
-        alert("Firestore backend unavailable!");
+        showOnlineFormError('Firestore backend unavailable!');
         return;
     }
-    
-    let name = $('#player-name-input').val().trim();
-    let code = $('#room-code-input').val().trim().toUpperCase();
-    
-    if (!name) {
-        alert("Please enter your nickname!");
-        return;
+    myUid = ensureClientIdentity();
+    const rawName = document.getElementById('player-name-input')?.value || getSavedRoomSession().name || 'Player';
+    const rawCode = overrideCode || document.getElementById('room-code-input')?.value;
+    const btn = document.getElementById('join-room-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await joinOnlineRoomRecord(db, rawName, rawCode, myUid);
+        myPlayerName = res.name;
+        roomCode = res.code;
+        roomDocRef = res.ref;
+        myColorRole = res.role;
+        isLobbyLeader = res.isHost;
+        openOnlineRoomListener();
+    } catch (err) {
+        if (overrideCode) clearSavedRoomSession();
+        refreshReconnectBanner();
+        showOnlineFormError(err?.message || 'Could not join room.');
+    } finally {
+        if (btn) btn.disabled = false;
     }
-    if (code.length !== 4) {
-        alert("Enter a valid 4-character Room Code!");
-        return;
-    }
-    
-    myPlayerName = name;
-    roomCode = code;
-    isLobbyLeader = false;
-    
-    roomDocRef = db.collection('ludo_rooms').doc(roomCode);
-    
-    db.runTransaction(transaction => {
-        return transaction.get(roomDocRef).then(doc => {
-            if (!doc.exists) {
-                throw new Error("Room not found!");
-            }
-            
-            let data = doc.data();
-            if (data.status !== 'waiting') {
-                throw new Error("Room match already started or finished!");
-            }
-            
-            let list = data.playersList || [];
-            if (list.length >= 4) {
-                throw new Error("Room is full! (Max 4 players)");
-            }
-            
-            // Assign next clockwise color
-            let assignedColor = colorsOrder[list.length];
-            list.push({ name: myPlayerName, color: assignedColor, isAI: false, active: true });
-            
-            transaction.update(roomDocRef, { playersList: list });
-            myColorRole = assignedColor;
-            return list;
-        });
-    }).then(() => {
-        setupLobbyUI();
-    }).catch(err => {
-        alert(err.message);
-    });
 }
 
-function setupLobbyUI() {
-    $('#setup-modal').hide();
-    $('#lobby-code').text(roomCode);
-    $('#lobby-modal').show();
-    
-    // Hide start button if not leader
-    if (isLobbyLeader) {
-        $('#start-online-btn').show();
-    } else {
-        $('#start-online-btn').hide();
+function openOnlineRoomListener() {
+    matchGen++;
+    clearPendingTimers();
+    if (unsubscribeRoom) {
+        unsubscribeRoom();
+        unsubscribeRoom = null;
     }
-    
-    // Listen to room updates
+    lastAppliedEventSeq = null;
+    queuedOnlineSnapshot = null;
+
+    document.getElementById('setup-modal').style.display = 'none';
+    document.getElementById('lobby-code').textContent = roomCode;
+
     unsubscribeRoom = roomDocRef.onSnapshot(doc => {
         if (!doc.exists) {
-            alert("Room has been terminated.");
-            leaveOnlineLobby();
+            clearSavedRoomSession();
+            if (unsubscribeRoom) {
+                unsubscribeRoom();
+                unsubscribeRoom = null;
+            }
+            resetHUDForMenu();
+            logToHUD('Online room was closed.');
             return;
         }
-        
-        let data = doc.data();
-        updateLobbyPlayersList(data.playersList);
-        
-        if (data.status === 'playing') {
-            // Start match
-            $('#lobby-modal').hide();
-            syncOnlineGameState(data);
-            
-            // Cancel lobby listener and bind active game listener
-            unsubscribeRoom();
-            bindOnlineGameListener();
+        const data = doc.data();
+        if (!isValidRoomSnapshot(data)) {
+            console.warn('[Ludo] Ignoring malformed online room snapshot.');
+            return;
         }
+        handleOnlineSnapshot(data);
+    }, err => {
+        console.error('[Ludo] Room listener error:', err);
+        showOnlineFormError('Connection lost: ' + err.message);
     });
 }
 
-function updateLobbyPlayersList(list) {
+function updateLobbyPlayersUI(list, hostUid) {
     const listEl = document.getElementById('lobby-players-list');
+    if (!listEl) return;
     listEl.innerHTML = '';
+
     list.forEach(p => {
-        let row = document.createElement('div');
+        const row = document.createElement('div');
         row.className = 'lobby-player-row';
-        row.innerHTML = `
-            <span><span class="dot" style="background:${p.color === 'green' ? '#00ff66' : p.color === 'yellow' ? '#dfc06f' : p.color === 'blue' ? '#00ccff' : '#ff0146'}; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:10px;"></span>${p.name}</span>
-            <span style="color:#55506a; font-size:14px;">${p.color.toUpperCase()}</span>
-        `;
+
+        const leftSpan = document.createElement('span');
+        const dot = document.createElement('span');
+        dot.style.cssText = `background:${COLOR_HEX[p.color] || '#dfc06f'}; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:10px;`;
+        leftSpan.appendChild(dot);
+        const tag = p.uid === hostUid ? ' [HOST]' : p.isAI ? ' [CPU]' : '';
+        leftSpan.appendChild(document.createTextNode(`${p.name}${tag}`));
+
+        const rightSpan = document.createElement('span');
+        rightSpan.style.cssText = 'color:#9692a8; font-size:14px;';
+        rightSpan.textContent = p.color.toUpperCase();
+
+        row.appendChild(leftSpan);
+        row.appendChild(rightSpan);
         listEl.appendChild(row);
     });
 }
 
-function startOnlineMatch() {
-    roomDocRef.update({ status: 'playing' });
-}
+function handleOnlineSnapshot(data) {
+    const effectiveHostUid = getEffectiveHostUid(data.playersList);
+    isLobbyLeader = effectiveHostUid === myUid;
 
-function leaveOnlineLobby() {
-    if (unsubscribeRoom) unsubscribeRoom();
-    
-    if (roomDocRef) {
-        if (isLobbyLeader) {
-            // Delete room
-            roomDocRef.delete();
-        } else {
-            // Remove myself from player list
-            db.runTransaction(transaction => {
-                return transaction.get(roomDocRef).then(doc => {
-                    if (!doc.exists) return;
-                    let list = doc.data().playersList || [];
-                    list = list.filter(p => p.name !== myPlayerName);
-                    transaction.update(roomDocRef, { playersList: list });
-                });
-            });
+    if (data.status === 'waiting') {
+        document.getElementById('lobby-modal').style.display = 'flex';
+        updateLobbyPlayersUI(data.playersList, effectiveHostUid);
+        const startBtn = document.getElementById('start-online-btn');
+        const botControls = document.getElementById('lobby-bot-controls');
+        if (startBtn) {
+            startBtn.style.display = isLobbyLeader ? 'block' : 'none';
+            startBtn.disabled = data.playersList.length < 2;
         }
+        if (botControls) {
+            botControls.style.display = isLobbyLeader ? 'flex' : 'none';
+            const addBtn = document.getElementById('add-bot-btn');
+            const remBtn = document.getElementById('remove-bot-btn');
+            if (addBtn) addBtn.disabled = data.playersList.length >= 4;
+            if (remBtn) remBtn.disabled = !data.playersList.some(p => p.isAI);
+        }
+        return;
     }
-    
-    window.location.reload();
-}
 
-function bindOnlineGameListener() {
-    unsubscribeRoom = roomDocRef.onSnapshot(doc => {
-        if (!doc.exists) {
-            alert("Match terminated by leader.");
-            window.location.reload();
-            return;
+    // Entered active or finished match
+    if (gameMode !== 'online' || !gameStarted) {
+        document.getElementById('lobby-modal').style.display = 'none';
+        gameMode = 'online';
+        gameStarted = true;
+        clearGameLogs();
+        logToHUD(`Joined Online Match (${roomCode}) as ${myColorRole.toUpperCase()}.`);
+        const quitBtn = document.getElementById('quit-match-btn');
+        if (quitBtn) {
+            quitBtn.textContent = 'LEAVE';
+            quitBtn.style.display = 'inline-block';
         }
-        
-        let data = doc.data();
-        syncOnlineGameState(data);
-    });
+        document.getElementById('mode-badge').textContent = `ONLINE: ${roomCode}`;
+        startCountdownTimerUI();
+    }
+
+    if (isAnimatingOnlineEvent) {
+        queuedOnlineSnapshot = data;
+        return;
+    }
+
+    processOnlineRoomState(data);
 }
 
-function syncOnlineGameState(data) {
-    // 1. Sync players order status mapping
-    players = {
-        green:  { name: 'N/A', isAI: false, active: false },
-        yellow: { name: 'N/A', isAI: false, active: false },
-        blue:   { name: 'N/A', isAI: false, active: false },
-        red:    { name: 'N/A', isAI: false, active: false }
-    };
-    
-    data.playersList.forEach(p => {
-        players[p.color] = { name: p.name, isAI: p.isAI, active: p.active };
-    });
-    
-    gameMode = 'online';
-    $('#mode-badge').text(`ONLINE: ${roomCode}`);
-    setupPlayersUI();
-    
-    // 2. Sync tokens position mapping
-    colorsOrder.forEach(color => {
-        if (data.tokens[color]) {
-            for (let i = 0; i < 4; i++) {
-                tokens[color][i].step = data.tokens[color][i];
+function processOnlineRoomState(data) {
+    players = playersListToMap(data.playersList);
+    const evt = data.lastMove || null;
+    onlineTurnDeadline = typeof evt?.turnDeadline === 'number' ? evt.turnDeadline : 0;
+    const incomingSeq = typeof evt?.seq === 'number' ? evt.seq : 0;
+
+    // Initial connect or reconnect mid-game: sync board directly without replaying old events
+    if (lastAppliedEventSeq === null || incomingSeq <= lastAppliedEventSeq) {
+        lastAppliedEventSeq = incomingSeq;
+        applyImmediateOnlineState(data);
+        return;
+    }
+
+    lastAppliedEventSeq = incomingSeq;
+
+    if (!evt || evt.type === 'start') {
+        applyImmediateOnlineState(data);
+        logToHUD(`Match started! ${players[currentTurn]?.name}'s turn.`);
+        return;
+    }
+
+    if (evt.type === 'roll') {
+        const shouldAnimateSpin = skipLocalRollSeq !== incomingSeq;
+        skipLocalRollSeq = -1;
+        if (shouldAnimateSpin) {
+            isAnimatingOnlineEvent = true;
+            const diceEl = document.getElementById('dice-container');
+            if (diceEl) diceEl.classList.add('dice-rolling');
+            playRollSound();
+            scheduleTimer(() => {
+                if (diceEl) diceEl.classList.remove('dice-rolling');
+                isAnimatingOnlineEvent = false;
+                applyImmediateOnlineState(data);
+                logToHUD(`${evt.color.toUpperCase()} rolled a ${evt.rollValue}!`);
+                flushQueuedOnlineSnapshot();
+            }, 340);
+        } else {
+            applyImmediateOnlineState(data);
+            logToHUD(`${evt.color.toUpperCase()} rolled a ${evt.rollValue}!`);
+        }
+        return;
+    }
+
+    if (evt.type === 'roll_skip') {
+        isAnimatingOnlineEvent = true;
+        updateDiceUI(evt.rollValue);
+        diceValue = evt.rollValue;
+        logToHUD(`${evt.color.toUpperCase()} rolled a ${evt.rollValue}!`);
+        logToHUD(evt.reason === 'three_sixes'
+            ? 'Three 6s rolled in a row! Turn forfeited.'
+            : `No valid moves for ${evt.color.toUpperCase()}.`);
+        highlightActiveTurnUI();
+
+        scheduleTimer(() => {
+            isAnimatingOnlineEvent = false;
+            applyImmediateOnlineState(data);
+            flushQueuedOnlineSnapshot();
+        }, TURN_PAUSE_MS);
+        return;
+    }
+
+    if (evt.type === 'move') {
+        isAnimatingOnlineEvent = true;
+        isMovingToken = true;
+        highlightActiveTurnUI();
+        animateTokenPath(evt.color, evt.tokenId, evt.fromStep, evt.toStep, () => {
+            isMovingToken = false;
+            isAnimatingOnlineEvent = false;
+            if (Array.isArray(evt.captured) && evt.captured.length > 0) {
+                playCaptureSound();
+                evt.captured.forEach(cap => {
+                    logToHUD(`${evt.color.toUpperCase()} captured ${cap.color.toUpperCase()}'s token!`);
+                });
             }
-        }
-    });
-    renderBoardTokens();
-    
-    // 3. Sync turn states & rolls
+            if (evt.extraRoll && !evt.won) {
+                logToHUD(`${evt.color.toUpperCase()} earns an extra roll!`);
+            }
+            applyImmediateOnlineState(data);
+            flushQueuedOnlineSnapshot();
+        });
+        return;
+    }
+
+    if (evt.type === 'timeout') {
+        logToHUD(`${evt.color.toUpperCase()} timed out — turn skipped.`);
+        applyImmediateOnlineState(data);
+        return;
+    }
+
+    if (evt.type === 'player_left' || evt.type === 'forfeit_win') {
+        logToHUD(`${String(evt.color || '').toUpperCase()} left the match.`);
+        applyImmediateOnlineState(data);
+        return;
+    }
+
+    applyImmediateOnlineState(data);
+}
+
+function flushQueuedOnlineSnapshot() {
+    if (!queuedOnlineSnapshot || isAnimatingOnlineEvent) return;
+    const nextSnap = queuedOnlineSnapshot;
+    queuedOnlineSnapshot = null;
+    processOnlineRoomState(nextSnap);
+}
+
+function applyImmediateOnlineState(data) {
+    tokens = cloneTokensMap(data.tokens);
     currentTurn = data.currentTurn;
     diceValue = data.diceValue;
     hasRolled = data.hasRolled;
-    
+    consecutiveSixes = data.consecutiveSixes || 0;
+    turnForfeited = false;
+    isSubmittingOnlineMove = false;
+
+    setupPlayersUI();
+    renderBoardTokens();
     updateDiceUI(diceValue);
     highlightActiveTurnUI();
-    
-    // If it's AI turn (and we are lobby leader), lead AI actions
-    if (players[currentTurn].isAI && isLobbyLeader && !isRolling) {
-        if (!hasRolled) {
-            // Trigger automatic roll
-            setTimeout(triggerDiceRoll, 1000);
-        } else {
-            // Select best move
-            setTimeout(() => {
-                let movable = getMovableTokensList(currentTurn, diceValue);
-                if (movable.length === 0) {
-                    // Switch turn
-                    let currentIndex = colorsOrder.indexOf(currentTurn);
-                    let nextIndex = currentIndex;
-                    do {
-                        nextIndex = (nextIndex + 1) % 4;
-                    } while (!players[colorsOrder[nextIndex]].active);
-                    
-                    roomDocRef.update({
-                        currentTurn: colorsOrder[nextIndex],
-                        hasRolled: false
-                    });
-                } else {
-                    let aiMove = selectAIMove(currentTurn, movable, diceValue);
-                    executeOnlineAIMove(currentTurn, aiMove);
+
+    if (data.status === 'finished') {
+        const winner = data.lastMove?.winner || COLORS_ORDER.find(c => players[c]?.active && tokens[c].every(s => s === HOME_GOAL_STEP)) || currentTurn;
+        announceVictory(winner);
+        return;
+    }
+
+    if (hasRolled && currentTurn === myColorRole && !players[currentTurn]?.isAI) {
+        const movable = updateMovableHighlightsOnly();
+        scheduleSingleChoiceAutoMove(movable);
+    }
+
+    if (isLobbyLeader && players[currentTurn]?.isAI && !isRolling && !isMovingToken) {
+        scheduleTimer(() => {
+            if (!gameStarted || gameFinished || isAnimatingOnlineEvent) return;
+            if (!hasRolled) {
+                triggerDiceRoll(true);
+            } else {
+                const movable = getMovableTokenIds(tokens, currentTurn, diceValue);
+                if (movable.length > 0) {
+                    const choice = selectBestAIMove(tokens, players, currentTurn, movable, diceValue);
+                    if (choice !== null) submitOnlineMove(choice);
                 }
-            }, 1000);
-        }
+            }
+        }, 720);
     }
 }
 
-function updateOnlineRoomRoll(val) {
-    // Write roll result
-    let updateObj = {
-        diceValue: val,
-        hasRolled: true
-    };
-    
-    // Verify consecutive roll turns
-    if (val === 6) {
-        // Wait, online does not enforce consecutive rolls limit on DB directly, just updates locally
+async function submitOnlineRoll(rollVal) {
+    if (!roomDocRef || isSubmittingOnlineMove) return;
+    isSubmittingOnlineMove = true;
+    highlightActiveTurnUI();
+    try {
+        skipLocalRollSeq = (lastAppliedEventSeq || 0) + 1;
+        await commitOnlineRollRecord(db, roomDocRef, myUid, rollVal);
+    } catch (err) {
+        skipLocalRollSeq = -1;
+        console.error('[Ludo] Online roll failed:', err);
+        logToHUD(err?.message || 'Roll rejected.');
+    } finally {
+        isSubmittingOnlineMove = false;
+        highlightActiveTurnUI();
     }
-    
-    // Check if player has no valid moves
-    let movable = getMovableTokensList(currentTurn, val);
-    if (movable.length === 0) {
-        // Advance turn automatically
-        let currentIndex = colorsOrder.indexOf(currentTurn);
-        let nextIndex = currentIndex;
-        do {
-            nextIndex = (nextIndex + 1) % 4;
-        } while (!players[colorsOrder[nextIndex]].active);
-        
-        updateObj.currentTurn = colorsOrder[nextIndex];
-        updateObj.hasRolled = false;
-        logToHUD(`No moves possible for ${currentTurn.toUpperCase()}. Switching turns.`);
-    }
-    
-    roomDocRef.update(updateObj);
 }
 
-function updateOnlineRoomMove(id) {
-    let token = tokens[currentTurn].find(t => t.id === id);
-    let startStep = token.step;
-    let targetStep = startStep === 0 ? 1 : startStep + diceValue;
-    
-    // Perform local slide animations for visual clarity before posting DB
-    animateStepMovement(currentTurn, id, startStep, targetStep, () => {
-        token.step = targetStep;
-        
-        // Land check and captures
-        let coord = getCoordinates(currentTurn, targetStep, id);
-        let captured = checkOpponentCapture(currentTurn, coord.r, coord.c);
-        
-        // Build new tokens map to update DB
-        let dbTokens = {};
-        colorsOrder.forEach(color => {
-            dbTokens[color] = tokens[color].map(t => t.step);
-        });
-        
-        // Victory checks
-        let hasWonMatch = checkPlayerVictory(currentTurn);
-        if (hasWonMatch) {
-            roomDocRef.update({
-                status: 'finished',
-                tokens: dbTokens
-            });
-            announceVictory(currentTurn);
+async function submitOnlineMove(tokenId) {
+    if (!roomDocRef || isSubmittingOnlineMove) return;
+    isSubmittingOnlineMove = true;
+    clearMovePreview();
+    highlightActiveTurnUI();
+    try {
+        await commitOnlineMoveRecord(db, roomDocRef, myUid, tokenId);
+    } catch (err) {
+        console.error('[Ludo] Online move failed:', err);
+        logToHUD(err?.message || 'Move rejected.');
+    } finally {
+        isSubmittingOnlineMove = false;
+        highlightActiveTurnUI();
+    }
+}
+
+function startCountdownTimerUI() {
+    if (countdownInterval) clearInterval(countdownInterval);
+    const pill = document.getElementById('turn-timer-pill');
+    const skipBtn = document.getElementById('skip-afk-btn');
+    if (pill) pill.style.display = 'inline-block';
+
+    countdownInterval = setInterval(() => {
+        if (gameMode !== 'online' || !gameStarted || gameFinished) {
+            if (pill) pill.style.display = 'none';
+            if (skipBtn) skipBtn.style.display = 'none';
             return;
         }
-        
-        // Next turn determinations
-        let nextTurn = currentTurn;
-        let rollAgain = (diceValue === 6 || captured || targetStep === 57);
-        
-        if (!rollAgain) {
-            let currentIndex = colorsOrder.indexOf(currentTurn);
-            let nextIndex = currentIndex;
-            do {
-                nextIndex = (nextIndex + 1) % 4;
-                nextTurn = colorsOrder[nextIndex];
-            } while (!players[nextTurn].active);
+        const remMs = Math.max(0, onlineTurnDeadline - Date.now());
+        const secs = Math.ceil(remMs / 1000);
+        if (pill) {
+            pill.textContent = `${secs}s`;
+            pill.classList.toggle('timer-urgent', secs <= 8);
         }
-        
-        roomDocRef.update({
-            tokens: dbTokens,
-            currentTurn: nextTurn,
-            hasRolled: false,
-            lastMove: { color: currentTurn, tokenId: id, rollValue: diceValue }
-        });
-    });
+        if (skipBtn) {
+            const canSkip = remMs === 0 && currentTurn !== myColorRole && players[myColorRole]?.active;
+            skipBtn.style.display = canSkip ? 'inline-block' : 'none';
+        }
+    }, 500);
 }
 
-function executeOnlineAIMove(color, id) {
-    let token = tokens[color].find(t => t.id === id);
-    let startStep = token.step;
-    let targetStep = startStep === 0 ? 1 : startStep + diceValue;
-    
-    animateStepMovement(color, id, startStep, targetStep, () => {
-        token.step = targetStep;
-        
-        let coord = getCoordinates(color, targetStep, id);
-        let captured = checkOpponentCapture(color, coord.r, coord.c);
-        
-        let dbTokens = {};
-        colorsOrder.forEach(col => {
-            dbTokens[col] = tokens[col].map(t => t.step);
-        });
-        
-        let hasWonMatch = checkPlayerVictory(color);
-        if (hasWonMatch) {
-            roomDocRef.update({
-                status: 'finished',
-                tokens: dbTokens
-            });
-            announceVictory(color);
-            return;
-        }
-        
-        let nextTurn = color;
-        let rollAgain = (diceValue === 6 || captured || targetStep === 57);
-        
-        if (!rollAgain) {
-            let currentIndex = colorsOrder.indexOf(color);
-            let nextIndex = currentIndex;
-            do {
-                nextIndex = (nextIndex + 1) % 4;
-                nextTurn = colorsOrder[nextIndex];
-            } while (!players[nextTurn].active);
-        }
-        
-        roomDocRef.update({
-            tokens: dbTokens,
-            currentTurn: nextTurn,
-            hasRolled: false,
-            lastMove: { color: color, tokenId: id, rollValue: diceValue }
-        });
-    });
+// ==========================================================================
+// Logs & DOM Event Wiring
+// ==========================================================================
+
+function clearGameLogs() {
+    const logs = document.getElementById('game-logs');
+    if (logs) logs.innerHTML = '';
 }
 
-// 11. HUD Log utilities
 function logToHUD(msg) {
     const logs = document.getElementById('game-logs');
     if (!logs) return;
-    let entry = document.createElement('div');
+    const entry = document.createElement('div');
     entry.className = 'log-entry';
-    entry.innerText = `> ${msg}`;
+    entry.textContent = `> ${msg}`;
     logs.insertBefore(entry, logs.firstChild);
+    while (logs.children.length > 40) {
+        logs.removeChild(logs.lastChild);
+    }
+}
+
+function bindUIListeners() {
+    document.querySelectorAll('.mode-select-btn').forEach(btn => {
+        btn.addEventListener('click', () => setPlayMode(btn.dataset.mode));
+    });
+
+    document.querySelectorAll('[data-ai-count]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            numAIPlayers = Number(btn.dataset.aiCount) || 1;
+            document.querySelectorAll('[data-ai-count]').forEach(b => b.classList.toggle('selected', b === btn));
+        });
+    });
+
+    document.querySelectorAll('[data-local-count]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            numLocalPlayers = Number(btn.dataset.localCount) || 4;
+            document.querySelectorAll('[data-local-count]').forEach(b => b.classList.toggle('selected', b === btn));
+        });
+    });
+
+    document.getElementById('start-ai-btn')?.addEventListener('click', () => startLocalOrAIMatch('ai'));
+    document.getElementById('start-local-btn')?.addEventListener('click', () => startLocalOrAIMatch('local'));
+
+    document.getElementById('create-room-btn')?.addEventListener('click', handleCreateRoom);
+    document.getElementById('join-room-btn')?.addEventListener('click', () => handleJoinRoom());
+    document.getElementById('rejoin-room-btn')?.addEventListener('click', () => {
+        const saved = getSavedRoomSession();
+        if (saved.code) handleJoinRoom(saved.code);
+    });
+
+    document.getElementById('add-bot-btn')?.addEventListener('click', async () => {
+        if (db && roomDocRef) {
+            try { await toggleOnlineBotSeat(db, roomDocRef, myUid, true); } catch (e) { logToHUD(e.message); }
+        }
+    });
+    document.getElementById('remove-bot-btn')?.addEventListener('click', async () => {
+        if (db && roomDocRef) {
+            try { await toggleOnlineBotSeat(db, roomDocRef, myUid, false); } catch (e) { logToHUD(e.message); }
+        }
+    });
+
+    document.getElementById('start-online-btn')?.addEventListener('click', async () => {
+        if (db && roomDocRef && isLobbyLeader) {
+            try { await startOnlineMatchRecord(db, roomDocRef, myUid); } catch (e) { logToHUD(e.message); }
+        }
+    });
+
+    const leaveOnlineHandler = async () => {
+        const refToLeave = roomDocRef;
+        clearPendingTimers();
+        if (unsubscribeRoom) {
+            unsubscribeRoom();
+            unsubscribeRoom = null;
+        }
+        try {
+            if (db && refToLeave) await leaveOnlineRoomRecord(db, refToLeave, myUid);
+        } catch (err) {
+            console.error('[Ludo] Leave error:', err);
+        }
+        resetHUDForMenu();
+    };
+
+    document.getElementById('leave-lobby-btn')?.addEventListener('click', leaveOnlineHandler);
+    document.getElementById('quit-match-btn')?.addEventListener('click', async () => {
+        if (gameMode === 'online' && roomDocRef) {
+            await leaveOnlineHandler();
+        } else {
+            resetHUDForMenu();
+        }
+    });
+
+    document.getElementById('skip-afk-btn')?.addEventListener('click', async () => {
+        if (db && roomDocRef) {
+            try { await skipExpiredTurnRecord(db, roomDocRef, myUid); } catch (e) { logToHUD(e.message); }
+        }
+    });
+
+    const diceContainer = document.getElementById('dice-container');
+    diceContainer?.addEventListener('click', () => triggerDiceRoll(false));
+    diceContainer?.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerDiceRoll(false);
+        }
+    });
+    document.getElementById('roll-btn')?.addEventListener('click', () => triggerDiceRoll(false));
+
+    document.getElementById('rules-btn')?.addEventListener('click', () => {
+        document.getElementById('rules-modal').style.display = 'flex';
+    });
+    document.getElementById('close-rules-btn')?.addEventListener('click', () => {
+        document.getElementById('rules-modal').style.display = 'none';
+    });
+    document.getElementById('end-lobby-btn')?.addEventListener('click', resetHUDForMenu);
+}
+
+function bootstrap() {
+    buildLudoBoard();
+    updateDiceUI(1);
+    bindUIListeners();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+} else {
+    bootstrap();
 }

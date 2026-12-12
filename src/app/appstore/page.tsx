@@ -371,21 +371,46 @@ export default function AppStore(): React.JSX.Element {
   };
 
   // Fetch release details for selected app
+  const isSafeExternalDownloadUrl = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return false;
+      return (
+        parsed.hostname === 'github.com' ||
+        parsed.hostname.endsWith('.github.com') ||
+        parsed.hostname.endsWith('.githubusercontent.com')
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const encodeRepoPath = (repo: string): string => {
+    return repo
+      .split('/')
+      .slice(0, 2)
+      .map((part) => encodeURIComponent(part))
+      .join('/');
+  };
+
   const openAppDetails = async (app: AppDetails) => {
     setSelectedApp(app);
     setIsLoadingDetails(true);
 
     try {
-      const response = await fetch(`https://api.github.com/repos/${app.repo}/releases/latest`);
+      const safeRepo = encodeRepoPath(app.repo);
+      const response = await fetch(`https://api.github.com/repos/${safeRepo}/releases/latest`);
       if (!response.ok) throw new Error('Release not found or API rate limited');
       const release = await response.json();
 
       // Format assets list
-      const assets: AppAsset[] = release.assets.map((asset: any) => ({
-        name: asset.name,
-        downloadUrl: asset.browser_download_url,
-        size: asset.size ? `${(asset.size / (1024 * 1024)).toFixed(1)} MB` : 'Unknown'
-      }));
+      const assets: AppAsset[] = (Array.isArray(release.assets) ? release.assets : [])
+        .filter((asset: any) => typeof asset?.browser_download_url === 'string' && isSafeExternalDownloadUrl(asset.browser_download_url))
+        .map((asset: any) => ({
+          name: String(asset.name || 'download'),
+          downloadUrl: asset.browser_download_url,
+          size: asset.size ? `${(asset.size / (1024 * 1024)).toFixed(1)} MB` : 'Unknown'
+        }));
 
       setSelectedApp((prev) => {
         if (!prev) return null;
@@ -432,7 +457,12 @@ export default function AppStore(): React.JSX.Element {
   // Trigger app download with interactive progress bar simulation
   const startDownload = (app: AppDetails, specificAssetName?: string, specificAssetUrl?: string) => {
     const assetName = specificAssetName || `${app.name.toLowerCase().replace(/\s/g, '-')}-x64-setup.exe`;
-    const downloadUrl = specificAssetUrl || `https://github.com/${app.repo}/archive/refs/heads/main.zip`;
+    const downloadUrl = specificAssetUrl || `https://github.com/${encodeRepoPath(app.repo)}/archive/refs/heads/main.zip`;
+
+    if (!isSafeExternalDownloadUrl(downloadUrl)) {
+      alert('Blocked unsafe download URL.');
+      return;
+    }
 
     // Avoid duplicates
     if (activeDownloads.some((dl) => dl.name === assetName && !dl.completed)) {
@@ -479,8 +509,8 @@ export default function AppStore(): React.JSX.Element {
           )
         );
 
-        // Perform actual download redirect at completion
-        window.open(downloadUrl, '_blank');
+        // Perform actual download redirect safely without opener access
+        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
 
         // Autoclose downloaded rows after 5 seconds to prevent list clutter
         setTimeout(() => {

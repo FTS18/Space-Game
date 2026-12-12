@@ -17,11 +17,6 @@ export default function Login(): React.JSX.Element {
   const [signUpConfirmPass, setSignUpConfirmPass] = useState('');
   
   const [user, setUser] = useState<any>(null);
-  const [history, setHistory] = useState<Array<{ game: string; score: number; date: string }>>([]);
-
-  // Mock databases
-  const names = ['arunjay', 'ananay', 'ishan', 'vansh', 'arush', 'aditya', 'divyanshi', 'krishna'];
-  const passwords = ['12345', '6789', 'ihan', 'vans', 'arus', 'akgvs', 'dvs', 'krishnagera584'];
 
   useEffect(() => {
     document.body.classList.remove('disabledScroll');
@@ -35,28 +30,19 @@ export default function Login(): React.JSX.Element {
     return () => unsubscribe();
   }, [router]);
 
-  const handleLogout = async () => {
-    try {
-      await signOut(auth);
-      alert("Logged out successfully.");
-    } catch (err: any) {
-      alert(`Logout Error: ${err.message}`);
-    }
-  };
-
   const handleGoogleLogin = async () => {
-    if (process.env.NEXT_PUBLIC_FIREBASE_API_KEY && process.env.NEXT_PUBLIC_FIREBASE_API_KEY !== 'your_api_key_here') {
-      try {
-        const provider = new GoogleAuthProvider();
-        const result = await signInWithPopup(auth, provider);
-        const nameFormatted = result.user.displayName || 'Gamer';
-        alert(`Welcome back (Google), ${nameFormatted}`);
-        router.push('/');
-      } catch (firebaseErr: any) {
-        alert(`Google Sign-In Error: ${firebaseErr.message}`);
-      }
-    } else {
-      alert("Local Fallback: Google Auth requires active Firebase credentials configured in .env.local!");
+    if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
+      alert('Authentication service is not configured.');
+      return;
+    }
+    try {
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      const nameFormatted = result.user.displayName || 'Gamer';
+      alert(`Welcome back (Google), ${nameFormatted}`);
+      router.push('/');
+    } catch (firebaseErr: any) {
+      alert(`Google Sign-In Error: ${firebaseErr.message}`);
     }
   };
 
@@ -64,30 +50,25 @@ export default function Login(): React.JSX.Element {
     e.preventDefault();
     const enteredName = username.trim().toLowerCase();
     const enteredPass = password.trim();
+    if (!enteredName || !enteredPass) {
+      alert('Username and password are required.');
+      return;
+    }
+    if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
+      alert('Authentication service is not configured.');
+      return;
+    }
+
     const email = enteredName.includes('@') ? enteredName : `${enteredName}@finixx.com`;
     const nameFormatted = enteredName.split('@')[0];
     const nameFormattedCap = nameFormatted.charAt(0).toUpperCase() + nameFormatted.slice(1);
 
-    // Try Firebase Authentication if config is present
-    if (process.env.NEXT_PUBLIC_FIREBASE_API_KEY && process.env.NEXT_PUBLIC_FIREBASE_API_KEY !== 'your_api_key_here') {
-      try {
-        await signInWithEmailAndPassword(auth, email, enteredPass);
-        alert(`Welcome back (Firebase), ${nameFormattedCap}`);
-        router.push('/');
-        return;
-      } catch (firebaseErr: any) {
-        alert(`Firebase Auth Error: ${firebaseErr.message}`);
-        return;
-      }
-    }
-
-    // Local fallback check
-    const index = names.indexOf(enteredName);
-    if (index !== -1 && passwords[index] === enteredPass) {
-      alert(`Welcome back (Local Account), ${nameFormattedCap}`);
+    try {
+      await signInWithEmailAndPassword(auth, email, enteredPass);
+      alert(`Welcome back, ${nameFormattedCap}`);
       router.push('/');
-    } else {
-      alert('Error: Invalid credentials');
+    } catch (firebaseErr: any) {
+      alert(`Firebase Auth Error: ${firebaseErr.message}`);
     }
   };
 
@@ -101,26 +82,26 @@ export default function Login(): React.JSX.Element {
       alert('Error: Username and password are required');
       return;
     }
+    if (pass.length < 6) {
+      alert('Error: Password must be at least 6 characters');
+      return;
+    }
     if (signUpPass !== signUpConfirmPass) {
       alert('Error: Passwords do not match');
       return;
     }
-
-    // Try Firebase Sign Up if config is present
-    if (process.env.NEXT_PUBLIC_FIREBASE_API_KEY && process.env.NEXT_PUBLIC_FIREBASE_API_KEY !== 'your_api_key_here') {
-      try {
-        await createUserWithEmailAndPassword(auth, email, pass);
-        alert(`Account created successfully on Firebase for ${signUpName}. Please sign in.`);
-        setIsSignUp(false);
-        return;
-      } catch (firebaseErr: any) {
-        alert(`Firebase Signup Error: ${firebaseErr.message}`);
-        return;
-      }
+    if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY === 'your_api_key_here') {
+      alert('Authentication service is not configured.');
+      return;
     }
 
-    alert(`Account created successfully (Local Fallback) for ${signUpName}. Please sign in.`);
-    setIsSignUp(false);
+    try {
+      await createUserWithEmailAndPassword(auth, email, pass);
+      alert(`Account created successfully for ${signUpName}. Please sign in.`);
+      setIsSignUp(false);
+    } catch (firebaseErr: any) {
+      alert(`Firebase Signup Error: ${firebaseErr.message}`);
+    }
   };
 
   const handleGuestLogin = () => {

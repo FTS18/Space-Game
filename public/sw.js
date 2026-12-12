@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finixx-cache-v1';
+const CACHE_NAME = 'finixx-cache-v6';
 const urlsToCache = [
   '/',
   '/manifest.json',
@@ -6,11 +6,21 @@ const urlsToCache = [
   '/assets/css/theme.css',
   '/games/ludo/index.html',
   '/games/ludo/style.css',
+  '/games/ludo/constants.js',
+  '/games/ludo/rules.js',
+  '/games/ludo/ai.js',
+  '/games/ludo/online.js',
   '/games/ludo/game.js',
   '/games/space-fire/index.html',
+  '/games/space-fire/constants.js',
+  '/games/space-fire/entities.js',
+  '/games/space-fire/combat.js',
+  '/games/space-fire/game.js',
   '/games/space-fire/ghg.png',
   '/games/space-fire/background.jpg',
   '/games/space-fire/UFO2.png',
+  '/games/space-fire/asteriod.png',
+  '/games/space-fire/asteriod2.png',
   '/games/pacman/index.html',
   '/games/pacman/style.css',
   '/assets/js/pacman.js',
@@ -50,45 +60,33 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Ignore non-GET requests and API calls
-  if (event.request.method !== 'GET' || event.request.url.includes('/api/')) {
+  // Ignore non-GET requests, cross-origin requests, API calls, and URLs with query params
+  if (event.request.method !== 'GET') {
     return;
   }
-  
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.search !== '') {
+    return;
+  }
+
+  // Do not cache auth/account routes
+  const skipDynamicAuthPaths = ['/login', '/profile', '/history'];
+  const shouldCacheResponse = !skipDynamicAuthPaths.includes(url.pathname) && !url.pathname.match(/\.(mp4|webm|m4a|mp3)$/);
+
+  // Network-first so updated game assets load immediately when online, with cache fallback offline
   event.respondWith(
-    caches.match(event.request)
+    fetch(event.request)
       .then((response) => {
-        // Cache hit - return response
-        if (response) {
-          return response;
+        if (shouldCacheResponse && response && response.status === 200 && response.type === 'basic') {
+          const responseToCache = response.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseToCache);
+          });
         }
-        
-        // Clone request as it can only be consumed once
-        const fetchRequest = event.request.clone();
-        
-        return fetch(fetchRequest).then(
-          (response) => {
-            // Check if we received a valid response
-            if (!response || response.status !== 200 || response.type !== 'basic') {
-              return response;
-            }
-            
-            // Clone response as it can only be consumed once
-            const responseToCache = response.clone();
-            
-            caches.open(CACHE_NAME)
-              .then((cache) => {
-                // Don't cache media files dynamically to prevent bloat
-                if (!event.request.url.match(/\.(mp4|webm|m4a|mp3)$/)) {
-                  cache.put(event.request, responseToCache);
-                }
-              });
-              
-            return response;
-          }
-        ).catch(() => {
-          // If fetch fails (offline), could return a custom offline page here
-        });
+        return response;
+      })
+      .catch(() => {
+        return caches.match(event.request);
       })
   );
 });

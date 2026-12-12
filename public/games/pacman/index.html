@@ -16,8 +16,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap" rel="stylesheet">
     <title>PacMan | Web</title>
     <link rel="stylesheet" href="style.css">
-    <script type="module" src="/assets/js/pacman.js" charset="utf-8"></script>
     <script type="module" src="/assets/js/main.js"></script>
+    <script type="module" src="/assets/js/pacman.js" charset="utf-8"></script>
     <script>
         //NavBar Menu Code
         $(function() {
@@ -79,10 +79,15 @@
         </div>
     </nav>
     <!--PacMan Code-->
+    <div class="pacman-hud">
+        <div class="hud-stat"><span class="hud-label">SCORE</span> <span id="score">0</span></div>
+        <div class="hud-stat"><span class="hud-label">BEST</span> <span id="best-score">0</span></div>
+        <div class="hud-stat"><span class="hud-label">LVL</span> <span id="level-display">1</span></div>
+        <div class="hud-stat"><span class="hud-label">LIVES</span> <span id="lives-display"></span></div>
+    </div>
     <div class="game">
         <canvas id="gameCanvas"></canvas>
     </div>
-    <h3>Score:<span id="score"></span></h3>
 
     <!-- Custom Inline Game Over / Win Modal -->
     <div id="game-modal" class="game-modal" style="display: none;">

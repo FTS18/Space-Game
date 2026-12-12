@@ -149,6 +149,11 @@ body {
     background: #1c182a;
 }
 
+.cell.x-mark,
+.cell.o-mark {
+    cursor: default;
+}
+
 .cell.x-mark {
     color: #dfc06f;
     animation: popIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
@@ -180,6 +185,10 @@ body {
     color: #dfc06f;
 }
 
+.red-text {
+    color: #ff0146;
+}
+
 @keyframes popIn {
     0% {
         transform: scale(0.6);
@@ -188,6 +197,28 @@ body {
     100% {
         transform: scale(1);
         opacity: 1;
+    }
+}
+
+@media screen and (max-width: 480px) {
+    .game-container {
+        padding: 12px;
+    }
+    .game-title {
+        font-size: 36px;
+    }
+    .control-deck {
+        margin-bottom: 12px;
+    }
+    .score-board {
+        margin-bottom: 15px;
+    }
+    .board-wrapper {
+        max-width: 280px;
+        margin-bottom: 12px;
+    }
+    .cell {
+        font-size: 60px;
     }
 }
 

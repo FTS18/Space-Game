@@ -8,7 +8,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/assets/css/theme.css">
     <link rel="stylesheet" href="style.css">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script type="module" src="/assets/js/main.js"></script>
 
     <!-- Compat Firebase SDKs (v10) -->
@@ -96,7 +95,7 @@
             <h2 id="modal-title">GAME OVER</h2>
             <p>FINAL SCORE</p>
             <p id="modal-score" style="font-size: 28px; color: #fff; margin: 10px 0;"></p>
-            <button class="modal-btn" onclick="restartGame()">PLAY AGAIN</button>
+            <button type="button" class="modal-btn" id="btn-play-again-modal">PLAY AGAIN</button>
         </div>
     </div>
 
@@ -104,6 +103,10 @@
     <div id="lobby-overlay" class="lobby-overlay" style="display: none;">
         <div class="lobby-box" id="lobby-setup-view">
             <div class="lobby-title">TIC TAC TOE ONLINE</div>
+            <div id="reconnect-banner" style="display: none; width: 100%; justify-content: space-between; align-items: center; gap: 8px; background: #1c1828; border: 1px solid #00ccff; color: #00ccff; padding: 8px 10px; margin-bottom: 12px; font-size: 15px; box-sizing: border-box;">
+                <span id="reconnect-label">Resume room</span>
+                <button type="button" class="btn-action" id="btn-rejoin-room" style="width: auto; padding: 4px 10px; margin: 0; font-size: 14px;">REJOIN</button>
+            </div>
             
             <input type="text" id="player-name-input" class="lobby-input" placeholder="ENTER NAME" maxlength="12">
             
@@ -133,6 +136,6 @@
         </div>
     </div>
 
-    <script src="game.js"></script>
+    <script type="module" src="game.js"></script>
 </body>
 </html>

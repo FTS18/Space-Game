@@ -18,12 +18,12 @@ export default function Profile(): React.JSX.Element {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
       setUser(currentUser);
       setLoading(false);
-      if (!currentUser && !loading) {
-        router.push('/login');
+      if (!currentUser) {
+        router.replace('/login');
       }
     });
     return () => unsubscribe();
-  }, [router, loading]);
+  }, [router]);
 
   const handleLogout = async () => {
     try {

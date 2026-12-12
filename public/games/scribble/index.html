@@ -522,6 +522,84 @@
             from { transform: translateY(-20px); opacity: 0; }
             to { transform: translateY(0); opacity: 1; }
         }
+
+        @media (max-width: 900px) {
+            .screen-container {
+                padding: 8px;
+            }
+            .hud-header {
+                padding-bottom: 6px;
+                margin-bottom: 8px;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .hud-header h1 {
+                font-size: 24px;
+            }
+            .hud-info {
+                font-size: 18px;
+                gap: 12px;
+            }
+            .game-layout {
+                flex-direction: column;
+                gap: 8px;
+            }
+            .player-scoreboard {
+                width: 100%;
+                flex-direction: row;
+                overflow-x: auto;
+                overflow-y: hidden;
+                padding: 6px;
+                gap: 8px;
+                flex-shrink: 0;
+            }
+            .player-card {
+                height: auto;
+                min-width: 110px;
+                padding: 6px 10px;
+            }
+            .player-card-name {
+                font-size: 16px;
+            }
+            .player-card-score {
+                font-size: 14px;
+            }
+            .word-banner {
+                padding: 6px;
+                font-size: 20px;
+                letter-spacing: 2px;
+            }
+            .brush-toolbar {
+                padding: 6px 8px;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .color-dot {
+                width: 22px;
+                height: 22px;
+            }
+            .size-btn {
+                padding: 4px 10px;
+                font-size: 15px;
+            }
+            .chat-sidebar {
+                width: 100%;
+                height: 160px;
+                flex-shrink: 0;
+            }
+            .chat-messages {
+                padding: 8px;
+            }
+            .chat-msg {
+                font-size: 16px;
+            }
+            .lobby-box,
+            .choice-dialog {
+                width: 92%;
+                max-width: 400px;
+                padding: 20px;
+            }
+        }
     </style>
 
     <!-- Compat Firebase SDKs (v10) -->
@@ -580,10 +658,11 @@
                         <div class="color-dot" style="background: #f7f6f9; border: 2px dashed #9692a8;" data-color="#f7f6f9" title="Eraser"></div>
                     </div>
                     <div class="brush-sizes">
-                        <button class="size-btn active" data-size="4">S</button>
-                        <button class="size-btn" data-size="8">M</button>
-                        <button class="size-btn" data-size="16">L</button>
-                        <button class="size-btn secondary" id="btn-clear-canvas" style="margin-left: 10px;">CLEAR</button>
+                        <button type="button" class="size-btn active" data-size="4">S</button>
+                        <button type="button" class="size-btn" data-size="8">M</button>
+                        <button type="button" class="size-btn" data-size="16">L</button>
+                        <button type="button" class="size-btn secondary" id="btn-undo-stroke" style="margin-left: 8px;">UNDO</button>
+                        <button type="button" class="size-btn secondary" id="btn-clear-canvas">CLEAR</button>
                     </div>
                 </div>
             </div>
@@ -605,6 +684,10 @@
         <div id="lobby-overlay" class="lobby-overlay">
             <div class="lobby-box" id="lobby-setup-view">
                 <div class="lobby-title">Scribble Cabinet</div>
+                <div id="reconnect-banner" style="display: none; width: 100%; justify-content: space-between; align-items: center; gap: 8px; background: #1c1828; border: 1px solid #00ccff; color: #00ccff; padding: 8px 10px; margin-bottom: 12px; font-size: 16px; box-sizing: border-box;">
+                    <span id="reconnect-label">Resume room</span>
+                    <button type="button" class="size-btn" id="btn-rejoin-room" style="padding: 4px 10px;">REJOIN</button>
+                </div>
                 
                 <input type="text" id="player-name-input" class="lobby-input" placeholder="ENTER YOUR NAME" maxlength="12">
                 
@@ -632,6 +715,17 @@
                 </div>
                 <button class="btn-action secondary" id="btn-leave-lobby">LEAVE CABINET</button>
             </div>
+
+            <div class="lobby-box" id="lobby-gameover-view" style="display: none;">
+                <div class="lobby-title" style="color: #00ff66;">GAME COMPLETED</div>
+                <div id="gameover-winner-text" style="font-size: 32px; color: #fff; margin-bottom: 20px; font-weight: bold;">
+                    WINNER: --
+                </div>
+                <div id="gameover-score-text" style="font-size: 24px; color: #dfc06f; margin-bottom: 30px;">
+                    SCORE: 0 POINTS
+                </div>
+                <button type="button" class="btn-action" id="btn-play-again">PLAY AGAIN</button>
+            </div>
         </div>
 
         <!-- Drawer choice popup overlay -->
@@ -649,6 +743,6 @@
     </div>
 
     <!-- Script File -->
-    <script src="scribble.js"></script>
+    <script type="module" src="scribble.js"></script>
 </body>
 </html>

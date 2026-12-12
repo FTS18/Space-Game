@@ -2,12 +2,13 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../../hooks/useAuth';
 import { allGames } from '../../lib/games';
 
 export default function Header(): React.JSX.Element {
   const pathname = usePathname();
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const { user } = useAuth();
 
@@ -84,10 +85,17 @@ export default function Header(): React.JSX.Element {
 
         {/* Clean search bar */}
         <div className="search-container">
-          <form onSubmit={(e) => { e.preventDefault(); alert(`Searching for: ${searchQuery}`); }}>
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = searchQuery.trim().slice(0, 64);
+            if (!trimmed) return;
+            const match = allGames.find(g => g.title.toLowerCase().includes(trimmed.toLowerCase()));
+            router.push(match ? match.link : '/appstore');
+          }}>
             <input 
               type="text" 
               placeholder="Search..." 
+              maxLength={64}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />

@@ -1,276 +1,414 @@
-(function() {
-    // 1. Initialize Firebase dynamically from URL query parameters
-    const params = new URLSearchParams(window.location.search);
-    const firebaseConfig = {
+// Finixx Scribble Engine - Transactional Multiplayer & Low-Write Timer Sync
+
+let db = null;
+
+function ensureClientIdentity() {
+    try {
+        if (typeof firebase !== 'undefined' && Array.isArray(firebase.apps) && firebase.apps.length > 0 && firebase.auth) {
+            const current = firebase.auth().currentUser;
+            if (current && current.uid) return current.uid;
+        }
+    } catch {
+        // Ignore uninitialized Firebase before FINIXX_FIREBASE_CONFIG arrives
+    }
+    try {
+        const existing = window.sessionStorage.getItem('finixx_scribble_uid');
+        if (existing) return existing;
+        const created = (window.crypto && window.crypto.randomUUID)
+            ? window.crypto.randomUUID()
+            : 'guest_' + Math.random().toString(36).slice(2, 12);
+        window.sessionStorage.setItem('finixx_scribble_uid', created);
+        return created;
+    } catch {
+        if (!window._scribbleUid) window._scribbleUid = 'guest_' + Math.random().toString(36).slice(2, 12);
+        return window._scribbleUid;
+    }
+}
+
+let myUid = ensureClientIdentity();
+
+function saveRoomSession(code, name) {
+    try {
+        if (code) window.sessionStorage.setItem('finixx_scribble_room', code);
+        if (name) window.sessionStorage.setItem('finixx_scribble_name', name);
+    } catch { /* Ignore */ }
+}
+
+function getRoomSession() {
+    try {
+        return {
+            code: window.sessionStorage.getItem('finixx_scribble_room') || '',
+            name: window.sessionStorage.getItem('finixx_scribble_name') || ''
+        };
+    } catch {
+        return { code: '', name: '' };
+    }
+}
+
+function clearRoomSession() {
+    try {
+        window.sessionStorage.removeItem('finixx_scribble_room');
+    } catch { /* Ignore */ }
+}
+
+function initScribbleFirebase(config) {
+    if (db || !config || !config.apiKey) return;
+    try {
+        if (typeof firebase !== 'undefined') {
+            if (!firebase.apps.length) firebase.initializeApp(config);
+            db = firebase.firestore();
+            myUid = ensureClientIdentity();
+        }
+    } catch (e) {
+        console.error('[Scribble] Firebase init failed:', e);
+    }
+}
+
+const params = new URLSearchParams(window.location.search);
+if (params.get('apiKey')) {
+    initScribbleFirebase({
         apiKey: params.get('apiKey'),
         authDomain: params.get('authDomain'),
         projectId: params.get('projectId'),
         storageBucket: params.get('storageBucket'),
         messagingSenderId: params.get('messagingSenderId'),
         appId: params.get('appId')
-    };
-
-    if (!firebaseConfig.apiKey) {
-        document.getElementById('word-display').innerText = "ERROR: Firebase Config Missing!";
-        return;
-    }
-
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.firestore();
-
-    function showToast(msg) {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-        const toast = document.createElement('div');
-        toast.className = 'toast';
-        toast.innerText = msg;
-        container.appendChild(toast);
-        setTimeout(() => {
-            toast.style.opacity = '0';
-            setTimeout(() => toast.remove(), 500);
-        }, 3000);
-    }
-
-    // 2. Word list for Scribble game
-    const WORD_LIST = [
-        "apple", "banana", "cat", "dog", "house", "car", "plane", "ship", "cloud", "rain", 
-        "sun", "moon", "star", "tree", "flower", "grass", "sword", "shield", "dragon", "alien", 
-        "robot", "pizza", "burger", "cake", "clock", "shoe", "shirt", "book", "pencil", "guitar", 
-        "phone", "bottle", "window", "door", "table", "chair", "bed", "lamp", "key", "coin", 
-        "duck", "fish", "frog", "bird", "lion", "tiger", "bear", "snake", "mouse", "elephant"
-    ];
-
-    // 3. Local Player State
-    var roomCode = '';
-    var playerName = '';
-    var isHost = false;
-    var myPlayerIndex = -1;
-    var localRoomState = null;
-    var unsubscribeRoom = null;
-    var hostTimerId = null;
-
-    // 4. Canvas State
-    const canvas = document.getElementById('drawing-canvas');
-    const ctx = canvas.getContext('2d');
-    const canvasContainer = document.getElementById('canvas-container');
-
-    var isDrawing = false;
-    var drawingPoints = [];
-    var currentColor = '#000000';
-    var currentSize = 4;
-    var localStrokesRenderedCount = 0;
-
-    // Fit canvas to relative size
-    function resizeCanvas() {
-        canvas.width = canvasContainer.clientWidth;
-        canvas.height = canvasContainer.clientHeight;
-        localStrokesRenderedCount = 0; // Trigger full redraw
-        redrawCanvas();
-    }
-    window.addEventListener('resize', resizeCanvas);
-    setTimeout(resizeCanvas, 100);
-    window.addEventListener('beforeunload', leaveLobby);
-
-    // 5. Drawing handlers
-    canvas.addEventListener('mousedown', startDrawing);
-    canvas.addEventListener('mousemove', draw);
-    canvas.addEventListener('mouseup', stopDrawing);
-    canvas.addEventListener('mouseleave', stopDrawing);
-
-    canvas.addEventListener('touchstart', (e) => {
-        var touch = e.touches[0];
-        var mouseEvent = new MouseEvent('mousedown', {
-            clientX: touch.clientX,
-            clientY: touch.clientY
-        });
-        canvas.dispatchEvent(mouseEvent);
-        e.preventDefault();
-    }, { passive: false });
-
-    canvas.addEventListener('touchmove', (e) => {
-        var touch = e.touches[0];
-        var mouseEvent = new MouseEvent('mousemove', {
-            clientX: touch.clientX,
-            clientY: touch.clientY
-        });
-        canvas.dispatchEvent(mouseEvent);
-        e.preventDefault();
-    }, { passive: false });
-
-    canvas.addEventListener('touchend', (e) => {
-        var mouseEvent = new MouseEvent('mouseup', {});
-        canvas.dispatchEvent(mouseEvent);
-        e.preventDefault();
-    }, { passive: false });
-
-    function getMousePos(e) {
-        const rect = canvas.getBoundingClientRect();
-        return {
-            x: (e.clientX - rect.left) / rect.width, // Normalize coordinate ratios (0 to 1) for cross-resolution scaling!
-            y: (e.clientY - rect.top) / rect.height
+    });
+} else {
+    window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        if (event.data && event.data.type === 'FINIXX_FIREBASE_CONFIG') {
+            initScribbleFirebase(event.data.config);
+        }
+    });
+    if (window.parent && window.parent !== window) {
+        const reqCfg = () => {
+            if (db) return;
+            window.parent.postMessage({ type: 'FINIXX_REQUEST_FIREBASE_CONFIG' }, window.location.origin);
         };
-    }
-
-    function startDrawing(e) {
-        if (!localRoomState || localRoomState.status !== 'drawing') return;
-        
-        // Only the drawer can draw!
-        const currentDrawer = localRoomState.players[localRoomState.currentDrawerIndex];
-        if (!currentDrawer || currentDrawer.name !== playerName) return;
-
-        isDrawing = true;
-        drawingPoints = [];
-        const pos = getMousePos(e);
-        drawingPoints.push(pos);
-    }
-
-    function draw(e) {
-        if (!isDrawing) return;
-        const pos = getMousePos(e);
-        
-        if (drawingPoints.length > 0) {
-            const lastPos = drawingPoints[drawingPoints.length - 1];
-            const dx = (pos.x - lastPos.x) * canvas.width;
-            const dy = (pos.y - lastPos.y) * canvas.height;
-            if (Math.sqrt(dx*dx + dy*dy) < 4) {
-                // Only render locally for smoothness, don't store in array to compress
-                ctx.lineTo(pos.x * canvas.width, pos.y * canvas.height);
-                ctx.stroke();
+        reqCfg();
+        let tries = 0;
+        const id = setInterval(() => {
+            if (db || tries >= 8) {
+                clearInterval(id);
                 return;
             }
-        }
-        drawingPoints.push(pos);
+            tries++;
+            reqCfg();
+        }, 250);
+    }
+}
 
-        // Render locally instantly for latency-free feedback!
-        ctx.strokeStyle = currentColor;
-        ctx.lineWidth = currentSize;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+function showToast(msg) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = msg;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 500);
+    }, 2800);
+}
+
+const WORD_LIST = [
+    'apple', 'banana', 'cat', 'dog', 'house', 'car', 'plane', 'ship', 'cloud', 'rain',
+    'sun', 'moon', 'star', 'tree', 'flower', 'grass', 'sword', 'shield', 'dragon', 'alien',
+    'robot', 'pizza', 'burger', 'cake', 'clock', 'shoe', 'shirt', 'book', 'pencil', 'guitar',
+    'phone', 'bottle', 'window', 'door', 'table', 'chair', 'bed', 'lamp', 'key', 'coin',
+    'duck', 'fish', 'frog', 'bird', 'lion', 'tiger', 'bear', 'snake', 'mouse', 'elephant',
+    'rocket', 'planet', 'castle', 'bridge', 'train', 'bicycle', 'camera', 'crown', 'diamond', 'anchor',
+    'compass', 'balloon', 'umbrella', 'glasses', 'hat', 'watch', 'candle', 'trophy', 'drum', 'violin',
+    'volcano', 'island', 'mountain', 'waterfall', 'rainbow', 'tornado', 'snowman', 'campfire', 'tent', 'lighthouse',
+    'whale', 'shark', 'octopus', 'dolphin', 'butterfly', 'spider', 'turtle', 'penguin', 'cactus', 'mushroom',
+    'sandwich', 'icecream', 'donut', 'coffee', 'popcorn', 'cherry', 'watermelon', 'pineapple', 'helmet', 'backpack',
+    'submarine', 'helicopter', 'skateboard', 'basketball', 'soccer', 'feather', 'magnet', 'telescope', 'microscope', 'battery'
+];
+
+const TURN_DURATION_SEC = 80;
+const MAX_ROUNDS = 3;
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+let roomCode = '';
+let playerName = '';
+let isHost = false;
+let myPlayerIndex = -1;
+let localRoomState = null;
+let unsubscribeRoom = null;
+let localCountdownId = null;
+let turnAdvanceTimer = null;
+let isEndingTurn = false;
+let lastSelectionTurnKey = '';
+let lastDrawingTurnKey = '';
+let turnStartMs = 0;
+let renderedGuessesCount = -1;
+let hasSentGameOver = false;
+const usedWords = new Set();
+
+const canvas = document.getElementById('drawing-canvas');
+const ctx = canvas.getContext('2d');
+const canvasContainer = document.getElementById('canvas-container');
+
+let isDrawing = false;
+let drawingPoints = [];
+let currentColor = '#000000';
+let currentSize = 4;
+let localStrokesRenderedCount = 0;
+
+function clearTimers() {
+    if (localCountdownId) {
+        clearInterval(localCountdownId);
+        localCountdownId = null;
+    }
+    if (turnAdvanceTimer) {
+        clearTimeout(turnAdvanceTimer);
+        turnAdvanceTimer = null;
+    }
+}
+
+function resizeCanvas() {
+    if (!canvasContainer || !canvas) return;
+    canvas.width = Math.max(100, canvasContainer.clientWidth);
+    canvas.height = Math.max(100, canvasContainer.clientHeight);
+    localStrokesRenderedCount = 0;
+    redrawCanvas();
+}
+window.addEventListener('resize', resizeCanvas);
+setTimeout(resizeCanvas, 80);
+
+// Drawing input handlers
+canvas.addEventListener('mousedown', startDrawing);
+canvas.addEventListener('mousemove', draw);
+canvas.addEventListener('mouseup', stopDrawing);
+canvas.addEventListener('mouseleave', stopDrawing);
+
+canvas.addEventListener('touchstart', e => {
+    const touch = e.touches[0];
+    canvas.dispatchEvent(new MouseEvent('mousedown', { clientX: touch.clientX, clientY: touch.clientY }));
+    e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+    const touch = e.touches[0];
+    canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: touch.clientX, clientY: touch.clientY }));
+    e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+    canvas.dispatchEvent(new MouseEvent('mouseup', {}));
+    e.preventDefault();
+}, { passive: false });
+
+function isActiveDrawer() {
+    if (!localRoomState || localRoomState.status !== 'drawing') return false;
+    const drawer = (localRoomState.players || [])[localRoomState.currentDrawerIndex];
+    return Boolean(drawer && drawer.uid === myUid);
+}
+
+function getMousePos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+        y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)))
+    };
+}
+
+function startDrawing(e) {
+    if (!isActiveDrawer()) return;
+    isDrawing = true;
+    drawingPoints = [getMousePos(e)];
+}
+
+function draw(e) {
+    if (!isDrawing) return;
+    const pos = getMousePos(e);
+    ctx.strokeStyle = currentColor;
+    ctx.lineWidth = currentSize;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const lastPos = drawingPoints[drawingPoints.length - 1];
+    if (lastPos) {
+        const dx = (pos.x - lastPos.x) * canvas.width;
+        const dy = (pos.y - lastPos.y) * canvas.height;
+        if (Math.hypot(dx, dy) >= 3) {
+            drawingPoints.push(pos);
+        }
         ctx.beginPath();
-        const startPos = drawingPoints[drawingPoints.length - 2] || drawingPoints[0];
-        ctx.moveTo(startPos.x * canvas.width, startPos.y * canvas.height);
+        ctx.moveTo(lastPos.x * canvas.width, lastPos.y * canvas.height);
         ctx.lineTo(pos.x * canvas.width, pos.y * canvas.height);
         ctx.stroke();
     }
+}
 
-    function stopDrawing() {
-        if (!isDrawing) return;
-        isDrawing = false;
-        
-        if (!localRoomState || localRoomState.status !== 'drawing') return;
-        const currentDrawer = localRoomState.players[localRoomState.currentDrawerIndex];
-        if (!currentDrawer || currentDrawer.name !== playerName) return;
+function stopDrawing() {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (!isActiveDrawer() || drawingPoints.length === 0 || !db || !roomCode) return;
 
-        // Upload completed stroke to Firestore
-        if (drawingPoints.length > 0) {
-            const completedStroke = {
-                points: drawingPoints,
-                color: currentColor,
-                size: currentSize
-            };
-            db.collection('scribble_rooms').doc(roomCode).update({
-                strokes: firebase.firestore.FieldValue.arrayUnion(completedStroke)
-            }).catch(err => console.log("Upload stroke error:", err));
-        }
+    if (drawingPoints.length === 1) {
+        ctx.fillStyle = currentColor;
+        ctx.beginPath();
+        ctx.arc(drawingPoints[0].x * canvas.width, drawingPoints[0].y * canvas.height, currentSize / 2, 0, Math.PI * 2);
+        ctx.fill();
     }
 
-    function redrawCanvas() {
-        if (!localRoomState) return;
-        
-        // Clear canvas
-        ctx.fillStyle = '#f7f6f9';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const completedStroke = {
+        points: drawingPoints,
+        color: currentColor,
+        size: currentSize,
+        sizeRatio: Number((currentSize / Math.max(1, canvas.width)).toFixed(5))
+    };
 
-        const strokes = localRoomState.strokes || [];
-        strokes.forEach(stroke => {
-            if (!stroke.points || stroke.points.length < 2) return;
-            ctx.strokeStyle = stroke.color;
-            ctx.lineWidth = stroke.size;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
+    db.collection('scribble_rooms').doc(roomCode).update({
+        strokes: firebase.firestore.FieldValue.arrayUnion(completedStroke)
+    }).catch(err => console.log('Upload stroke error:', err));
+}
+
+function redrawCanvas() {
+    if (!localRoomState || !ctx) return;
+    ctx.fillStyle = '#f7f6f9';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const strokes = localRoomState.strokes || [];
+    strokes.forEach(stroke => {
+        if (!stroke.points || stroke.points.length === 0) return;
+        const lineW = typeof stroke.sizeRatio === 'number'
+            ? Math.max(2, stroke.sizeRatio * canvas.width)
+            : (stroke.size || 4);
+
+        if (stroke.points.length === 1) {
+            ctx.fillStyle = stroke.color;
             ctx.beginPath();
-            ctx.moveTo(stroke.points[0].x * canvas.width, stroke.points[0].y * canvas.height);
-            for (var i = 1; i < stroke.points.length; i++) {
-                ctx.lineTo(stroke.points[i].x * canvas.width, stroke.points[i].y * canvas.height);
-            }
-            ctx.stroke();
-        });
-        localStrokesRenderedCount = strokes.length;
+            ctx.arc(stroke.points[0].x * canvas.width, stroke.points[0].y * canvas.height, lineW / 2, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+        }
+        ctx.strokeStyle = stroke.color;
+        ctx.lineWidth = lineW;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(stroke.points[0].x * canvas.width, stroke.points[0].y * canvas.height);
+        for (let i = 1; i < stroke.points.length; i++) {
+            ctx.lineTo(stroke.points[i].x * canvas.width, stroke.points[i].y * canvas.height);
+        }
+        ctx.stroke();
+    });
+    localStrokesRenderedCount = strokes.length;
+}
+
+// Brush controls
+document.querySelectorAll('.color-dot').forEach(dot => {
+    dot.addEventListener('click', () => {
+        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        dot.classList.add('active');
+        currentColor = dot.getAttribute('data-color');
+    });
+});
+
+document.querySelectorAll('.size-btn[data-size]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.brush-sizes .size-btn[data-size]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentSize = parseInt(btn.getAttribute('data-size'), 10) || 4;
+    });
+});
+
+document.getElementById('btn-undo-stroke')?.addEventListener('click', () => {
+    if (!isActiveDrawer() || !db || !roomCode) return;
+    const roomRef = db.collection('scribble_rooms').doc(roomCode);
+    db.runTransaction(async tx => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists) return;
+        const data = snap.data();
+        const drawer = (data.players || [])[data.currentDrawerIndex];
+        if (!drawer || drawer.uid !== myUid || data.status !== 'drawing') return;
+        const strokes = Array.isArray(data.strokes) ? [...data.strokes] : [];
+        if (strokes.length === 0) return;
+        strokes.pop();
+        tx.update(roomRef, { strokes });
+    }).catch(err => showToast('Undo failed: ' + err.message));
+});
+
+document.getElementById('btn-clear-canvas')?.addEventListener('click', () => {
+    if (!isActiveDrawer() || !db || !roomCode) return;
+    const roomRef = db.collection('scribble_rooms').doc(roomCode);
+    db.runTransaction(async tx => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists) return;
+        const data = snap.data();
+        const drawer = (data.players || [])[data.currentDrawerIndex];
+        if (!drawer || drawer.uid !== myUid || data.status !== 'drawing') return;
+        tx.update(roomRef, { strokes: [] });
+    }).catch(err => showToast('Clear failed: ' + err.message));
+});
+
+function refreshReconnectBanner() {
+    const saved = getRoomSession();
+    const banner = document.getElementById('reconnect-banner');
+    const label = document.getElementById('reconnect-label');
+    const nameInput = document.getElementById('player-name-input');
+    if (nameInput && !nameInput.value && saved.name) nameInput.value = saved.name;
+    if (banner && label) {
+        if (saved.code && /^[A-Z0-9]{4}$/.test(saved.code)) {
+            label.textContent = `Resume room ${saved.code}`;
+            banner.style.display = 'flex';
+        } else {
+            banner.style.display = 'none';
+        }
     }
+}
 
-    // 6. Brush Tool Bar Setup
-    document.querySelectorAll('.color-dot').forEach(dot => {
-        dot.addEventListener('click', () => {
-            document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
-            dot.classList.add('active');
-            currentColor = dot.getAttribute('data-color');
-        });
-    });
+document.getElementById('btn-create-room')?.addEventListener('click', createRoom);
+document.getElementById('btn-join-room')?.addEventListener('click', () => joinRoom());
+document.getElementById('btn-rejoin-room')?.addEventListener('click', () => {
+    const saved = getRoomSession();
+    if (saved.code) joinRoom(saved.code);
+});
+document.getElementById('btn-start-game')?.addEventListener('click', startGame);
+document.getElementById('btn-leave-lobby')?.addEventListener('click', leaveLobby);
+document.getElementById('btn-quit-game')?.addEventListener('click', leaveLobby);
+document.getElementById('btn-play-again')?.addEventListener('click', leaveLobby);
+document.getElementById('btn-send-chat')?.addEventListener('click', submitChatGuess);
+document.getElementById('btn-show-rules')?.addEventListener('click', () => {
+    showToast('DRAW, GUESS FAST FOR BONUS POINTS, 3 ROUNDS!');
+});
+document.getElementById('chat-input')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') submitChatGuess();
+});
 
-    document.querySelectorAll('.size-btn').forEach(btn => {
-        if (btn.getAttribute('data-size')) {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.brush-sizes .size-btn').forEach(b => {
-                    if (b.getAttribute('data-size')) b.classList.remove('active');
-                });
-                btn.classList.add('active');
-                currentSize = parseInt(btn.getAttribute('data-size'));
-            });
-        }
-    });
-
-    document.getElementById('btn-clear-canvas').addEventListener('click', () => {
-        db.collection('scribble_rooms').doc(roomCode).update({
-            strokes: []
-        });
-    });
-
-    // 7. Room Setup & Lobby Controls
-    document.getElementById('btn-create-room').addEventListener('click', createRoom);
-    document.getElementById('btn-join-room').addEventListener('click', joinRoom);
-    document.getElementById('btn-start-game').addEventListener('click', startGame);
-    document.getElementById('btn-leave-lobby').addEventListener('click', leaveLobby);
-    document.getElementById('btn-send-chat').addEventListener('click', submitChatGuess);
-    document.getElementById('btn-quit-game').addEventListener('click', leaveLobby);
-    document.getElementById('btn-show-rules').addEventListener('click', () => {
-        showToast("DRAW, GUESS, AND SCORE POINTS!");
-    });
-
-    // Hit enter to guess
-    document.getElementById('chat-input').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            submitChatGuess();
-        }
-    });
-
-    function generateRoomCode() {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        var code = '';
-        for (var i = 0; i < 4; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
-        return code;
+function generateRoomCode() {
+    let code = '';
+    for (let i = 0; i < 4; i++) {
+        code += ROOM_ALPHABET.charAt(Math.floor(Math.random() * ROOM_ALPHABET.length));
     }
+    return code;
+}
 
-    function createRoom() {
-        playerName = document.getElementById('player-name-input').value.trim();
-        if (!playerName) {
-            playerName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
-        }
-        
-        function tryCreate() {
-            roomCode = generateRoomCode();
-            const roomRef = db.collection('scribble_rooms').doc(roomCode);
-            roomRef.get().then(doc => {
-                if (doc.exists) {
-                    tryCreate();
-                    return;
-                }
-                isHost = true;
-                roomRef.set({
-                    roomCode: roomCode,
+function sanitizeNickname(raw) {
+    return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+}
+
+async function createRoom() {
+    if (!db) {
+        showToast('Connecting to server, please try again...');
+        return;
+    }
+    myUid = ensureClientIdentity();
+    let desired = sanitizeNickname(document.getElementById('player-name-input')?.value);
+    if (!desired) desired = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const candidateCode = generateRoomCode();
+        const roomRef = db.collection('scribble_rooms').doc(candidateCode);
+        try {
+            await db.runTransaction(async tx => {
+                const snap = await tx.get(roomRef);
+                if (snap.exists) throw new Error('ROOM_EXISTS');
+                tx.set(roomRef, {
+                    roomCode: candidateCode,
                     status: 'waiting',
-                    players: [{ name: playerName, score: 0, isHost: true, isCorrect: false, active: true }],
+                    players: [{ name: desired, score: 0, isHost: true, isCorrect: false, active: true, uid: myUid }],
                     currentDrawerIndex: 0,
                     currentWord: '',
                     round: 0,
@@ -278,513 +416,653 @@
                     strokes: [],
                     guesses: [],
                     createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                }).then(() => {
-                    enterLobby();
-                }).catch(err => {
-                    showToast("Error creating cabinet: " + err.message);
                 });
             });
-        }
-        
-        tryCreate();
-    }
-
-    function joinRoom() {
-        playerName = document.getElementById('player-name-input').value.trim();
-        if (!playerName) {
-            playerName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
-        }
-        roomCode = document.getElementById('room-code-input').value.trim().toUpperCase();
-        if (!roomCode || roomCode.length !== 4) {
-            showToast("Please enter a valid 4-letter room code!");
+            roomCode = candidateCode;
+            playerName = desired;
+            isHost = true;
+            usedWords.clear();
+            saveRoomSession(roomCode, playerName);
+            enterLobby();
+            return;
+        } catch (err) {
+            if (err && err.message === 'ROOM_EXISTS') continue;
+            showToast('Error creating cabinet: ' + (err?.message || err));
             return;
         }
+    }
+    showToast('Could not allocate room code. Please try again.');
+}
 
-        const roomRef = db.collection('scribble_rooms').doc(roomCode);
-        roomRef.get().then(doc => {
-            if (!doc.exists) {
-                showToast("Room not found!");
-                return;
-            }
+async function joinRoom(overrideCode) {
+    if (!db) {
+        showToast('Connecting to server, please try again...');
+        return;
+    }
+    myUid = ensureClientIdentity();
+    let desiredName = sanitizeNickname(document.getElementById('player-name-input')?.value || getRoomSession().name);
+    if (!desiredName) desiredName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+
+    const targetCode = String(overrideCode || document.getElementById('room-code-input')?.value || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(targetCode)) {
+        showToast('Please enter a valid 4-letter room code!');
+        return;
+    }
+
+    const roomRef = db.collection('scribble_rooms').doc(targetCode);
+    let finalName = desiredName;
+    let reconnectedHost = false;
+
+    try {
+        await db.runTransaction(async tx => {
+            const doc = await tx.get(roomRef);
+            if (!doc.exists) throw new Error('Room not found!');
             const data = doc.data();
-            if (data.status !== 'waiting') {
-                showToast("Game is already in progress!");
+            const playersList = Array.isArray(data.players) ? [...data.players] : [];
+            const existing = playersList.find(p => p.uid === myUid);
+
+            if (existing) {
+                if (data.status === 'gameover') throw new Error('That game has already ended.');
+                finalName = existing.name;
+                reconnectedHost = Boolean(existing.isHost);
                 return;
             }
 
-            const playersList = data.players || [];
-            // Duplicate name check
-            if (playersList.some(p => p.name.toLowerCase() === playerName.toLowerCase())) {
-                playerName += '#' + Math.floor(Math.random() * 90 + 10);
+            if (data.status !== 'waiting') throw new Error('Game is already in progress!');
+            if (playersList.length >= 12) throw new Error('Cabinet is full!');
+
+            finalName = desiredName;
+            if (playersList.some(p => String(p.name || '').toLowerCase() === finalName.toLowerCase())) {
+                finalName = `${desiredName.slice(0, 12)}#${Math.floor(Math.random() * 90 + 10)}`;
             }
 
             playersList.push({
-                name: playerName,
+                name: finalName,
                 score: 0,
                 isHost: false,
                 isCorrect: false,
-                active: true
+                active: true,
+                uid: myUid
             });
-
-            roomRef.update({
-                players: playersList
-            }).then(() => {
-                isHost = false;
-                enterLobby();
-            });
-        }).catch(err => {
-            showToast("Error joining: " + err.message);
-        });
-    }
-
-    function enterLobby() {
-        document.getElementById('lobby-setup-view').style.display = 'none';
-        document.getElementById('lobby-waiting-view').style.display = 'block';
-        document.getElementById('lobby-code-display').innerText = roomCode;
-        document.getElementById('btn-quit-game').style.display = 'block';
-
-        if (isHost) {
-            document.getElementById('btn-start-game').style.display = 'block';
-            document.getElementById('host-wait-msg').style.display = 'none';
-        } else {
-            document.getElementById('btn-start-game').style.display = 'none';
-            document.getElementById('host-wait-msg').style.display = 'block';
-        }
-
-        // Subscribe to room updates
-        unsubscribeRoom = db.collection('scribble_rooms').doc(roomCode).onSnapshot(doc => {
-            if (!doc.exists) {
-                showToast("Room deleted!");
-                leaveLobby();
-                return;
-            }
-            handleRoomStateUpdate(doc.data());
+            tx.update(roomRef, { players: playersList });
         });
 
-        // WhatsApp trigger sound
-        if (window.parent && window.parent.playLaserSound) window.parent.playLaserSound();
+        playerName = finalName;
+        roomCode = targetCode;
+        isHost = reconnectedHost;
+        saveRoomSession(roomCode, playerName);
+        enterLobby();
+    } catch (err) {
+        if (overrideCode) clearRoomSession();
+        refreshReconnectBanner();
+        showToast(err?.message || 'Error joining room.');
     }
+}
 
-    function leaveLobby() {
-        if (unsubscribeRoom) unsubscribeRoom();
-        if (hostTimerId) clearInterval(hostTimerId);
+function enterLobby() {
+    document.getElementById('lobby-setup-view').style.display = 'none';
+    document.getElementById('lobby-gameover-view').style.display = 'none';
+    document.getElementById('lobby-waiting-view').style.display = 'block';
+    document.getElementById('lobby-code-display').textContent = roomCode;
+    document.getElementById('btn-quit-game').style.display = 'block';
+    lastSelectionTurnKey = '';
+    lastDrawingTurnKey = '';
+    renderedGuessesCount = -1;
+    hasSentGameOver = false;
+    isEndingTurn = false;
 
-        // Remove from list if lobby is waiting
-        if (roomCode && playerName) {
-            const roomRef = db.collection('scribble_rooms').doc(roomCode);
-            roomRef.get().then(doc => {
-                if (doc.exists) {
-                    const data = doc.data();
-                    const players = data.players || [];
-                    const updated = players.filter(p => p.name !== playerName);
-                    
-                    if (updated.length === 0) {
-                        // Delete room if last player leaves
-                        roomRef.delete();
-                    } else {
-                        // Re-elect host if creator left
-                        if (players.find(p => p.name === playerName)?.isHost) {
-                            updated[0].isHost = true;
-                        }
-                        roomRef.update({ players: updated });
-                    }
-                }
-            });
-        }
-
-        roomCode = '';
-        playerName = '';
-        isHost = false;
-        localRoomState = null;
-
-        // Reset UI views
-        document.getElementById('lobby-overlay').style.display = 'flex';
-        document.getElementById('lobby-setup-view').style.display = 'flex';
-        document.getElementById('lobby-waiting-view').style.display = 'none';
-        document.getElementById('drawer-toolbar').style.display = 'none';
-        document.getElementById('chat-input').disabled = true;
-        document.getElementById('btn-quit-game').style.display = 'none';
-        document.getElementById('word-display').innerText = "CHOOSE / JOIN ROOM";
-        document.getElementById('hud-round').innerText = "Waiting";
-        document.getElementById('hud-timer').innerText = "--";
-    }
-
-    function startGame() {
-        if (!isHost) return;
-
-        // Advance to selection state
-        advanceToNextTurn(1, 0); // Round 1, Player index 0
-    }
-
-    // 8. Reconcile game state changes
-    function handleRoomStateUpdate(data) {
-        localRoomState = data;
-        
-        // Find my index
-        myPlayerIndex = data.players.findIndex(p => p.name === playerName);
-        if (myPlayerIndex === -1) {
-            // I was removed or kicked
-            leaveLobby();
+    if (unsubscribeRoom) unsubscribeRoom();
+    unsubscribeRoom = db.collection('scribble_rooms').doc(roomCode).onSnapshot(doc => {
+        if (!doc.exists) {
+            showToast('Room closed.');
+            resetLocalLobbyState();
             return;
         }
+        handleRoomStateUpdate(doc.data());
+    }, err => {
+        showToast('Room connection error: ' + err.message);
+    });
 
-        // Re-evaluate host index
-        isHost = data.players[myPlayerIndex].isHost;
+    if (window.parent && window.parent.playLaserSound) window.parent.playLaserSound();
+}
 
-        // Lobby panel update
-        const playersListDiv = document.getElementById('lobby-players-list');
-        playersListDiv.innerHTML = '';
-        data.players.forEach(p => {
-            const row = document.createElement('div');
-            row.className = 'lobby-player-row';
-            row.innerHTML = `<span>${p.name} ${p.isHost ? '(HOST)' : ''}</span> <span>${p.score} pts</span>`;
-            playersListDiv.appendChild(row);
-        });
+function resetLocalLobbyState() {
+    clearTimers();
+    if (unsubscribeRoom) {
+        unsubscribeRoom();
+        unsubscribeRoom = null;
+    }
+    clearRoomSession();
+    roomCode = '';
+    playerName = '';
+    isHost = false;
+    myPlayerIndex = -1;
+    localRoomState = null;
+    isEndingTurn = false;
+    lastSelectionTurnKey = '';
+    lastDrawingTurnKey = '';
+    renderedGuessesCount = -1;
+    hasSentGameOver = false;
 
-        // Sidebar update
-        const scoreboardDiv = document.getElementById('player-list-panel');
-        scoreboardDiv.innerHTML = '';
-        data.players.forEach((p, idx) => {
-            const card = document.createElement('div');
-            card.className = `player-card ${idx === data.currentDrawerIndex && data.status === 'drawing' ? 'is-drawer' : ''} ${p.isCorrect ? 'is-correct' : ''}`;
-            
-            var roleLabel = '';
-            if (data.status === 'drawing' && idx === data.currentDrawerIndex) {
-                roleLabel = ' ✏️';
+    document.getElementById('lobby-overlay').style.display = 'flex';
+    document.getElementById('lobby-setup-view').style.display = 'flex';
+    document.getElementById('lobby-waiting-view').style.display = 'none';
+    document.getElementById('lobby-gameover-view').style.display = 'none';
+    document.getElementById('choice-dialog-overlay').style.display = 'none';
+    document.getElementById('drawer-toolbar').style.display = 'none';
+    document.getElementById('chat-input').disabled = true;
+    document.getElementById('btn-send-chat').disabled = true;
+    document.getElementById('btn-quit-game').style.display = 'none';
+    document.getElementById('word-display').textContent = 'CHOOSE / JOIN ROOM';
+    document.getElementById('hud-round').textContent = 'Waiting';
+    document.getElementById('hud-timer').textContent = '--';
+    refreshReconnectBanner();
+}
+
+async function leaveLobby() {
+    const codeToLeave = roomCode;
+    const uidToLeave = myUid;
+    if (unsubscribeRoom) {
+        unsubscribeRoom();
+        unsubscribeRoom = null;
+    }
+    clearTimers();
+
+    if (db && codeToLeave && uidToLeave) {
+        const roomRef = db.collection('scribble_rooms').doc(codeToLeave);
+        try {
+            await db.runTransaction(async tx => {
+                const doc = await tx.get(roomRef);
+                if (!doc.exists) return;
+                const data = doc.data();
+                const list = Array.isArray(data.players) ? [...data.players] : [];
+                const leavingIdx = list.findIndex(p => p.uid === uidToLeave);
+                if (leavingIdx === -1) return;
+
+                const wasDrawer = leavingIdx === data.currentDrawerIndex;
+                const updated = list.filter(p => p.uid !== uidToLeave);
+
+                if (updated.length === 0) {
+                    tx.delete(roomRef);
+                    return;
+                }
+
+                if (!updated.some(p => p.isHost)) {
+                    updated[0] = { ...updated[0], isHost: true };
+                }
+
+                let nextDrawerIdx = data.currentDrawerIndex;
+                if (leavingIdx < data.currentDrawerIndex) nextDrawerIdx--;
+                if (nextDrawerIdx >= updated.length || nextDrawerIdx < 0) nextDrawerIdx = 0;
+
+                if ((data.status === 'drawing' || data.status === 'selecting') && updated.length < 2) {
+                    tx.update(roomRef, { players: updated, currentDrawerIndex: nextDrawerIdx, status: 'gameover' });
+                    return;
+                }
+
+                if (wasDrawer && (data.status === 'drawing' || data.status === 'selecting')) {
+                    tx.update(roomRef, {
+                        players: updated.map(p => ({ ...p, isCorrect: false })),
+                        status: 'selecting',
+                        currentDrawerIndex: nextDrawerIdx,
+                        currentWord: '',
+                        strokes: [],
+                        guesses: firebase.firestore.FieldValue.arrayUnion({
+                            name: 'SYSTEM',
+                            text: `${list[leavingIdx].name} left. Moving to next drawer.`,
+                            isSystem: true,
+                            isCorrect: false
+                        }),
+                        timer: 0
+                    });
+                    return;
+                }
+
+                tx.update(roomRef, { players: updated, currentDrawerIndex: nextDrawerIdx });
+            });
+        } catch {
+            // Ignore cleanup failure when room already closed
+        }
+    }
+
+    resetLocalLobbyState();
+}
+
+function startGame() {
+    if (!isHost || !localRoomState) return;
+    if (!localRoomState.players || localRoomState.players.length < 2) {
+        showToast('Need at least 2 players to start!');
+        return;
+    }
+    advanceToNextTurn(1, 0);
+}
+
+function getTurnRemainingSeconds(data) {
+    if (!data || data.status !== 'drawing' || data.timer <= 0) return 0;
+    const guesses = Array.isArray(data.guesses) ? data.guesses : [];
+    const sysStart = guesses.find(g => g && g.isSystem && typeof g.startMs === 'number');
+    const anchorMs = sysStart ? sysStart.startMs : turnStartMs;
+    if (!anchorMs) return TURN_DURATION_SEC;
+    const elapsed = Math.floor((Date.now() - anchorMs) / 1000);
+    return Math.max(0, TURN_DURATION_SEC - elapsed);
+}
+
+function buildMaskedWordHint(word, elapsedSec) {
+    const chars = String(word || '').split('');
+    if (chars.length === 0) return '';
+    // Reveal 1st character at 35s elapsed and last character at 58s elapsed for non-drawers
+    return chars.map((ch, idx) => {
+        if (ch === ' ') return '  ';
+        if (elapsedSec >= 35 && idx === 0) return `${ch.toUpperCase()} `;
+        if (elapsedSec >= 58 && idx === chars.length - 1 && chars.length > 3) return `${ch.toUpperCase()} `;
+        return '_ ';
+    }).join('');
+}
+
+function handleRoomStateUpdate(data) {
+    localRoomState = data;
+    const players = Array.isArray(data.players) ? data.players : [];
+
+    myPlayerIndex = players.findIndex(p => p.uid === myUid);
+    if (myPlayerIndex === -1) {
+        resetLocalLobbyState();
+        return;
+    }
+
+    isHost = Boolean(players[myPlayerIndex].isHost);
+
+    if (data.status === 'waiting') {
+        document.getElementById('btn-start-game').style.display = isHost ? 'block' : 'none';
+        document.getElementById('host-wait-msg').style.display = isHost ? 'none' : 'block';
+    }
+
+    // Lobby player list
+    const playersListDiv = document.getElementById('lobby-players-list');
+    playersListDiv.innerHTML = '';
+    players.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'lobby-player-row';
+        const left = document.createElement('span');
+        left.textContent = `${p.name} ${p.isHost ? '(HOST)' : ''}`;
+        const right = document.createElement('span');
+        right.textContent = `${p.score} pts`;
+        row.appendChild(left);
+        row.appendChild(right);
+        playersListDiv.appendChild(row);
+    });
+
+    // Sidebar scoreboard
+    const scoreboardDiv = document.getElementById('player-list-panel');
+    scoreboardDiv.innerHTML = '';
+    players.forEach((p, idx) => {
+        const card = document.createElement('div');
+        card.className = `player-card ${idx === data.currentDrawerIndex && data.status === 'drawing' ? 'is-drawer' : ''} ${p.isCorrect ? 'is-correct' : ''}`;
+        const roleLabel = data.status === 'drawing' && idx === data.currentDrawerIndex ? ' (DRAWING)' : '';
+
+        const nameDiv = document.createElement('div');
+        nameDiv.className = 'player-card-name';
+        nameDiv.textContent = `${p.name}${roleLabel}`;
+        const scoreDiv = document.createElement('div');
+        scoreDiv.className = 'player-card-score';
+        scoreDiv.textContent = `${p.score} PTS`;
+
+        card.appendChild(nameDiv);
+        card.appendChild(scoreDiv);
+        scoreboardDiv.appendChild(card);
+    });
+
+    if (data.status !== 'waiting') {
+        document.getElementById('hud-round').textContent = `${data.round}/${MAX_ROUNDS}`;
+    }
+
+    if (data.status === 'waiting') {
+        clearTimers();
+        document.getElementById('lobby-overlay').style.display = 'flex';
+        document.getElementById('lobby-setup-view').style.display = 'none';
+        document.getElementById('lobby-waiting-view').style.display = 'block';
+        document.getElementById('lobby-gameover-view').style.display = 'none';
+    } else if (data.status === 'selecting') {
+        clearTimers();
+        isEndingTurn = false;
+        lastDrawingTurnKey = '';
+        document.getElementById('hud-timer').textContent = '--';
+        document.getElementById('lobby-overlay').style.display = 'none';
+        document.getElementById('drawer-toolbar').style.display = 'none';
+        document.getElementById('chat-input').disabled = true;
+        document.getElementById('btn-send-chat').disabled = true;
+
+        const safeIdx = Math.min(data.currentDrawerIndex, players.length - 1);
+        const drawer = players[safeIdx];
+        const selectionKey = `${data.round}_${safeIdx}_${drawer?.uid}`;
+        const choicesDiv = document.getElementById('word-choices-container');
+
+        document.getElementById('choice-dialog-overlay').style.display = 'flex';
+        if (selectionKey !== lastSelectionTurnKey) {
+            lastSelectionTurnKey = selectionKey;
+            choicesDiv.innerHTML = '';
+            if (drawer && drawer.uid === myUid) {
+                getRandomChoices(3).forEach(word => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'choice-btn';
+                    btn.textContent = word;
+                    btn.addEventListener('click', () => selectWordToDraw(word));
+                    choicesDiv.appendChild(btn);
+                });
+            } else {
+                const waitDiv = document.createElement('div');
+                waitDiv.style.cssText = 'font-size: 20px; color: #9692a8; margin: 15px 0;';
+                waitDiv.textContent = `WAITING FOR ${String(drawer?.name || 'DRAWER').toUpperCase()} TO CHOOSE A WORD...`;
+                choicesDiv.appendChild(waitDiv);
             }
-
-            card.innerHTML = `
-                <div class="player-card-name">${p.name}${roleLabel}</div>
-                <div class="player-card-score">${p.score} PTS</div>
-            `;
-            scoreboardDiv.appendChild(card);
-        });
-
-        // Header timers and rounds
-        if (data.status !== 'waiting') {
-            document.getElementById('hud-round').innerText = `${data.round}/3`;
-            document.getElementById('hud-timer').innerText = data.timer;
         }
 
-        // Reconcile status overlays
-        if (data.status === 'waiting') {
-            document.getElementById('lobby-overlay').style.display = 'flex';
-        } else if (data.status === 'selecting') {
-            document.getElementById('lobby-overlay').style.display = 'none';
-            
-            // Show word choice dialog
-            const currentDrawer = data.players[data.currentDrawerIndex];
-            if (currentDrawer.name === playerName) {
-                document.getElementById('choice-dialog-overlay').style.display = 'flex';
-                const choicesDiv = document.getElementById('word-choices-container');
-                if (choicesDiv.children.length === 0) {
-                    choicesDiv.innerHTML = '';
-                    // Select 3 random words
-                    const choices = getRandomChoices(3);
-                    choices.forEach(word => {
-                        const btn = document.createElement('button');
-                        btn.className = 'choice-btn';
-                        btn.innerText = word;
-                        btn.addEventListener('click', () => selectWordToDraw(word));
-                        choicesDiv.appendChild(btn);
-                    });
-                }
-                document.getElementById('word-display').innerText = "CHOOSE A WORD TO DRAW!";
-            } else {
-                document.getElementById('choice-dialog-overlay').style.display = 'flex';
-                document.getElementById('word-choices-container').innerHTML = `
-                    <div style="font-size: 20px; color: #9692a8; margin: 15px 0;">
-                        WAITING FOR ${currentDrawer.name.toUpperCase()} TO CHOOSE A WORD...
-                    </div>
-                `;
-                document.getElementById('word-display').innerText = "WAITING FOR DRAWER...";
-            }
-            
-            // Clear canvas locally
+        document.getElementById('word-display').textContent =
+            drawer && drawer.uid === myUid ? 'CHOOSE A WORD TO DRAW!' : 'WAITING FOR DRAWER...';
+
+        ctx.fillStyle = '#f7f6f9';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        localStrokesRenderedCount = 0;
+    } else if (data.status === 'drawing') {
+        lastSelectionTurnKey = '';
+        document.getElementById('lobby-overlay').style.display = 'none';
+        document.getElementById('choice-dialog-overlay').style.display = 'none';
+
+        const drawKey = `${data.round}_${data.currentDrawerIndex}_${data.currentWord}`;
+        if (drawKey !== lastDrawingTurnKey) {
+            lastDrawingTurnKey = drawKey;
+            const sysStart = (data.guesses || []).find(g => g && g.isSystem && typeof g.startMs === 'number');
+            turnStartMs = sysStart ? sysStart.startMs : Date.now();
+        }
+
+        const isMeDrawer = isActiveDrawer();
+        const sendBtn = document.getElementById('btn-send-chat');
+        const chatInput = document.getElementById('chat-input');
+
+        if (isMeDrawer) {
+            document.getElementById('drawer-toolbar').style.display = 'flex';
+            chatInput.disabled = true;
+            chatInput.placeholder = 'YOU ARE THE DRAWER!';
+            sendBtn.disabled = true;
+            document.getElementById('word-display').textContent = 'WORD: ' + String(data.currentWord || '').toUpperCase();
+        } else {
+            document.getElementById('drawer-toolbar').style.display = 'none';
+            const amICorrect = Boolean(players[myPlayerIndex].isCorrect);
+            chatInput.disabled = amICorrect;
+            chatInput.placeholder = amICorrect ? 'YOU GUESSED CORRECT!' : 'Type guess...';
+            sendBtn.disabled = amICorrect;
+
+            const rem = getTurnRemainingSeconds(data);
+            const elapsed = TURN_DURATION_SEC - rem;
+            document.getElementById('word-display').textContent =
+                data.timer === 0
+                    ? `ANSWER: ${String(data.currentWord || '').toUpperCase()}`
+                    : `GUESS: ${buildMaskedWordHint(data.currentWord, elapsed)}`;
+        }
+
+        const strokes = data.strokes || [];
+        if (strokes.length === 0 && localStrokesRenderedCount > 0) {
             ctx.fillStyle = '#f7f6f9';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             localStrokesRenderedCount = 0;
-        } else if (data.status === 'drawing') {
-            document.getElementById('lobby-overlay').style.display = 'none';
-            document.getElementById('choice-dialog-overlay').style.display = 'none';
-
-            // Configure toolbar visibility
-            const isMeDrawer = data.players[data.currentDrawerIndex].name === playerName;
-            const sendBtn = document.getElementById('btn-send-chat');
-            if (isMeDrawer) {
-                document.getElementById('drawer-toolbar').style.display = 'flex';
-                document.getElementById('chat-input').disabled = true;
-                document.getElementById('chat-input').placeholder = "YOU ARE THE DRAWER!";
-                sendBtn.disabled = true;
-                document.getElementById('word-display').innerText = "WORD: " + data.currentWord.toUpperCase();
-            } else {
-                document.getElementById('drawer-toolbar').style.display = 'none';
-                
-                // Enable guessing for correct players
-                const amICorrect = data.players[myPlayerIndex].isCorrect;
-                if (amICorrect) {
-                    document.getElementById('chat-input').disabled = true;
-                    document.getElementById('chat-input').placeholder = "YOU GUESSED CORRECT!";
-                    sendBtn.disabled = true;
-                } else {
-                    document.getElementById('chat-input').disabled = false;
-                    document.getElementById('chat-input').placeholder = "Type guess...";
-                    sendBtn.disabled = false;
-                }
-
-                // Render word underscores (e.g. A P P L E -> _ _ _ _ _)
-                var mask = '';
-                for (var char of data.currentWord) {
-                    mask += char === ' ' ? '  ' : '_ ';
-                }
-                document.getElementById('word-display').innerText = "GUESS: " + mask;
-            }
-
-            // Sync drawing strokes
-            if (data.strokes.length === 0 && localStrokesRenderedCount > 0) {
-                ctx.fillStyle = '#f7f6f9';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                localStrokesRenderedCount = 0;
-            } else if (data.strokes.length !== localStrokesRenderedCount) {
-                redrawCanvas();
-            }
-
-            // Re-sync Host-side Timer Thread
-            if (isHost && !hostTimerId) {
-                startHostTimerLoop();
-            }
-        } else if (data.status === 'gameover') {
-            document.getElementById('lobby-overlay').style.display = 'flex';
-            document.getElementById('lobby-setup-view').style.display = 'none';
-            document.getElementById('lobby-waiting-view').style.display = 'none';
-            
-            // Find winner
-            var winner = data.players[0];
-            data.players.forEach(p => {
-                if (p.score > winner.score) winner = p;
-            });
-
-            const overlayElem = document.getElementById('lobby-overlay');
-            overlayElem.innerHTML = `
-                <div class="lobby-box">
-                    <div class="lobby-title" style="color: #00ff66;">GAME COMPLETED</div>
-                    <div style="font-size: 32px; color: #fff; margin-bottom: 20px; font-weight: bold;">
-                        👑 WINNER: ${winner.name.toUpperCase()}
-                    </div>
-                    <div style="font-size: 24px; color: #dfc06f; margin-bottom: 30px;">
-                        SCORE: ${winner.score} POINTS
-                    </div>
-                    <button class="btn-action" onclick="window.location.reload()">PLAY AGAIN</button>
-                </div>
-            `;
-            
-            // Dispatch highscore to parent
-            if (myPlayerIndex !== -1 && window.parent) {
-                window.parent.postMessage({
-                    type: 'FINIXX_GAME_OVER',
-                    game: 'scribble',
-                    score: data.players[myPlayerIndex].score
-                }, '*');
-            }
-
-            if (hostTimerId) {
-                clearInterval(hostTimerId);
-                hostTimerId = null;
-            }
+        } else if (strokes.length !== localStrokesRenderedCount) {
+            redrawCanvas();
         }
 
-        // Render chat messages
+        // Handle reveal phase & promoted-host recovery if turn already hit timer === 0
+        if (data.timer === 0) {
+            document.getElementById('hud-timer').textContent = '0';
+            if (isHost && !turnAdvanceTimer) {
+                isEndingTurn = true;
+                turnAdvanceTimer = setTimeout(advanceTurnSequence, 2200);
+            }
+        } else {
+            ensureLocalCountdownRunning();
+            // Check immediately whether all guessers got it right!
+            if (isHost && !isEndingTurn) {
+                const activeGuessers = players.filter((_, idx) => idx !== data.currentDrawerIndex);
+                if (activeGuessers.length > 0 && activeGuessers.every(p => p.isCorrect)) {
+                    endDrawingTurn();
+                }
+            }
+        }
+    } else if (data.status === 'gameover') {
+        clearTimers();
+        isEndingTurn = false;
+        document.getElementById('choice-dialog-overlay').style.display = 'none';
+        document.getElementById('lobby-overlay').style.display = 'flex';
+        document.getElementById('lobby-setup-view').style.display = 'none';
+        document.getElementById('lobby-waiting-view').style.display = 'none';
+        document.getElementById('lobby-gameover-view').style.display = 'flex';
+
+        let winner = players[0] || { name: '--', score: 0 };
+        players.forEach(p => { if (p.score > winner.score) winner = p; });
+
+        document.getElementById('gameover-winner-text').textContent = `WINNER: ${String(winner.name).toUpperCase()}`;
+        document.getElementById('gameover-score-text').textContent = `SCORE: ${winner.score} POINTS`;
+
+        if (!hasSentGameOver && myPlayerIndex !== -1 && window.parent && window.parent !== window) {
+            hasSentGameOver = true;
+            window.parent.postMessage({
+                type: 'FINIXX_GAME_OVER',
+                game: 'scribble',
+                score: players[myPlayerIndex].score
+            }, window.location.origin);
+        }
+    }
+
+    // Differential chat rendering (avoids rebuilding chat DOM unless messages changed)
+    const guesses = Array.isArray(data.guesses) ? data.guesses : [];
+    if (guesses.length !== renderedGuessesCount) {
+        renderedGuessesCount = guesses.length;
         const chatBox = document.getElementById('chat-box');
-        const prevMsgCount = chatBox.childElementCount;
         chatBox.innerHTML = '';
-        const guesses = data.guesses || [];
         guesses.forEach(msg => {
             const div = document.createElement('div');
             if (msg.isCorrect) {
                 div.className = 'chat-msg correct';
-                div.innerText = `${msg.name} ${msg.text}`;
+                div.textContent = `${msg.name} ${msg.text}`;
             } else if (msg.isSystem) {
                 div.className = 'chat-msg system';
-                div.innerText = msg.text;
+                div.textContent = msg.text;
             } else {
                 div.className = 'chat-msg';
-                div.innerText = `${msg.name}: ${msg.text}`;
+                div.textContent = `${msg.name}: ${msg.text}`;
             }
             chatBox.appendChild(div);
         });
-
-        // Scroll chat to bottom on new messages
-        if (guesses.length > prevMsgCount) {
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
+        chatBox.scrollTop = chatBox.scrollHeight;
     }
+}
 
-    function getRandomChoices(count) {
-        var result = [];
-        var clone = [...WORD_LIST];
-        for (var i = 0; i < count; i++) {
-            const idx = Math.floor(Math.random() * clone.length);
-            result.push(clone.splice(idx, 1)[0]);
+function ensureLocalCountdownRunning() {
+    if (localCountdownId) return;
+    localCountdownId = setInterval(() => {
+        if (!localRoomState || localRoomState.status !== 'drawing') {
+            clearInterval(localCountdownId);
+            localCountdownId = null;
+            return;
         }
-        return result;
+        const rem = getTurnRemainingSeconds(localRoomState);
+        const timerEl = document.getElementById('hud-timer');
+        if (timerEl) timerEl.textContent = String(rem);
+
+        if (!isActiveDrawer() && localRoomState.timer > 0) {
+            const elapsed = TURN_DURATION_SEC - rem;
+            const wd = document.getElementById('word-display');
+            if (wd) wd.textContent = `GUESS: ${buildMaskedWordHint(localRoomState.currentWord, elapsed)}`;
+        }
+
+        if (rem <= 0 && isHost && !isEndingTurn) {
+            endDrawingTurn();
+        }
+    }, 500);
+}
+
+function getRandomChoices(count) {
+    let available = WORD_LIST.filter(w => !usedWords.has(w));
+    if (available.length < count) {
+        usedWords.clear();
+        available = [...WORD_LIST];
     }
+    const result = [];
+    for (let i = 0; i < count; i++) {
+        const idx = Math.floor(Math.random() * available.length);
+        const chosen = available.splice(idx, 1)[0];
+        usedWords.add(chosen);
+        result.push(chosen);
+    }
+    return result;
+}
 
-    function selectWordToDraw(word) {
-        document.getElementById('choice-dialog-overlay').style.display = 'none';
-        
-        // Reset player correct states
-        const resetPlayers = localRoomState.players.map(p => {
-            return { ...p, isCorrect: false };
-        });
+function selectWordToDraw(word) {
+    if (!db || !roomCode) return;
+    document.getElementById('choice-dialog-overlay').style.display = 'none';
+    const roomRef = db.collection('scribble_rooms').doc(roomCode);
 
-        db.collection('scribble_rooms').doc(roomCode).update({
+    db.runTransaction(async tx => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists) return;
+        const data = snap.data();
+        const drawer = (data.players || [])[data.currentDrawerIndex];
+        if (!drawer || drawer.uid !== myUid || data.status !== 'selecting') return;
+
+        const resetPlayers = (data.players || []).map(p => ({ ...p, isCorrect: false }));
+        tx.update(roomRef, {
             status: 'drawing',
             currentWord: word.toLowerCase(),
-            timer: 80,
+            timer: TURN_DURATION_SEC,
             strokes: [],
             players: resetPlayers,
-            guesses: firebase.firestore.FieldValue.arrayUnion({
+            guesses: [{
                 name: 'SYSTEM',
-                text: `${playerName.toUpperCase()} is drawing now!`,
+                text: `${drawer.name.toUpperCase()} is drawing now!`,
                 isSystem: true,
-                isCorrect: false
-            })
+                isCorrect: false,
+                startMs: Date.now()
+            }]
         });
-    }
+    }).catch(err => showToast('Error starting turn: ' + err.message));
+}
 
-    function submitChatGuess() {
-        const input = document.getElementById('chat-input');
-        const text = input.value.trim();
-        if (!text) return;
-        input.value = '';
+function submitChatGuess() {
+    const input = document.getElementById('chat-input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
 
-        if (!localRoomState || localRoomState.status !== 'drawing') return;
+    if (!localRoomState || localRoomState.status !== 'drawing' || !db || !roomCode) return;
+    if (isActiveDrawer()) return;
 
-        const isMeDrawer = localRoomState.players[localRoomState.currentDrawerIndex].name === playerName;
-        if (isMeDrawer) return;
+    const guessClean = text.toLowerCase();
+    const targetClean = String(localRoomState.currentWord || '').toLowerCase();
 
-        const guessClean = text.toLowerCase();
-        const targetClean = localRoomState.currentWord.toLowerCase();
+    if (guessClean === targetClean) {
+        const roomRef = db.collection('scribble_rooms').doc(roomCode);
+        const remSeconds = getTurnRemainingSeconds(localRoomState);
+        db.runTransaction(async transaction => {
+            const doc = await transaction.get(roomRef);
+            if (!doc.exists) return;
+            const data = doc.data();
+            if (data.status !== 'drawing') return;
+            const playersList = Array.isArray(data.players) ? data.players : [];
+            const myIdx = playersList.findIndex(p => p.uid === myUid);
+            if (myIdx === -1 || playersList[myIdx].isCorrect) return;
 
-        if (guessClean === targetClean) {
-            // Correct guess!
-            const remainingTimer = localRoomState.timer;
-            const pointsGained = Math.max(10, Math.round(remainingTimer * 1.5));
-
-            // Update score
-            const updatedPlayers = localRoomState.players.map(p => {
-                if (p.name === playerName) {
-                    return { ...p, score: p.score + pointsGained, isCorrect: true };
-                }
-                return p;
+            const pointsGained = Math.max(15, Math.round(remSeconds * 1.5));
+            const updatedPlayers = playersList.map((p, idx) => {
+                if (idx === myIdx) return { ...p, score: p.score + pointsGained, isCorrect: true };
+                if (idx === data.currentDrawerIndex) return { ...p, score: p.score + 10 };
+                return { ...p };
             });
 
-            // If this guesser is correct, award minor points to the drawer too!
-            const drawerIndex = localRoomState.currentDrawerIndex;
-            updatedPlayers[drawerIndex].score += 5; // Reward drawing well
-
-            db.collection('scribble_rooms').doc(roomCode).update({
-                players: updatedPlayers,
-                guesses: firebase.firestore.FieldValue.arrayUnion({
-                    name: playerName.toUpperCase(),
+            const updatedGuesses = [
+                ...(data.guesses || []),
+                {
+                    name: playersList[myIdx].name.toUpperCase(),
                     text: `guessed the word! (+${pointsGained})`,
                     isSystem: false,
                     isCorrect: true
-                })
-            }).then(() => {
-                if (window.parent && window.parent.playCoinSound) window.parent.playCoinSound();
-            });
-        } else {
-            // Wrong guess, push as normal chat
-            db.collection('scribble_rooms').doc(roomCode).update({
-                guesses: firebase.firestore.FieldValue.arrayUnion({
-                    name: playerName,
-                    text: text,
-                    isSystem: false,
-                    isCorrect: false
-                })
-            });
-        }
+                }
+            ];
+            transaction.update(roomRef, { players: updatedPlayers, guesses: updatedGuesses });
+        }).then(() => {
+            if (window.parent && window.parent.playCoinSound) window.parent.playCoinSound();
+        }).catch(err => console.error('Guess score update failed:', err));
+    } else {
+        db.collection('scribble_rooms').doc(roomCode).update({
+            guesses: firebase.firestore.FieldValue.arrayUnion({
+                name: playerName,
+                text: text.slice(0, 80),
+                isSystem: false,
+                isCorrect: false
+            })
+        }).catch(err => showToast('Failed to send chat: ' + err.message));
     }
+}
 
-    // 9. Host Engine Loop (Acts as the coordinator clock)
-    function startHostTimerLoop() {
-        if (hostTimerId) clearInterval(hostTimerId);
-        
-        hostTimerId = setInterval(() => {
-            if (!isHost || !localRoomState || localRoomState.status !== 'drawing') {
-                clearInterval(hostTimerId);
-                hostTimerId = null;
-                return;
-            }
+async function endDrawingTurn() {
+    if (!isHost || !db || !roomCode || isEndingTurn) return;
+    isEndingTurn = true;
+    const roomRef = db.collection('scribble_rooms').doc(roomCode);
+    try {
+        await db.runTransaction(async tx => {
+            const snap = await tx.get(roomRef);
+            if (!snap.exists) return;
+            const data = snap.data();
+            if (data.status !== 'drawing' || data.timer === 0) return;
 
-            const currentTimer = localRoomState.timer;
-            const players = localRoomState.players;
-
-            // Check if all active guessers have guessed correctly
-            const activeGuessers = players.filter((p, idx) => idx !== localRoomState.currentDrawerIndex);
-            const allCorrect = activeGuessers.length > 0 && activeGuessers.every(p => p.isCorrect);
-
-            if (currentTimer <= 1 || allCorrect) {
-                // Time up or round complete! Advance turn.
-                clearInterval(hostTimerId);
-                hostTimerId = null;
-
-                const answerWord = localRoomState.currentWord.toUpperCase();
-                
-                db.collection('scribble_rooms').doc(roomCode).update({
-                    guesses: firebase.firestore.FieldValue.arrayUnion({
+            const answerWord = String(data.currentWord || '').toUpperCase();
+            tx.update(roomRef, {
+                timer: 0,
+                guesses: [
+                    ...(data.guesses || []),
+                    {
                         name: 'SYSTEM',
                         text: `The word was: ${answerWord}`,
                         isSystem: true,
                         isCorrect: false
-                    })
-                }).then(() => {
-                    setTimeout(advanceTurnSequence, 2500); // 2.5s delay to let users read answer!
-                });
-            } else {
-                // Decrement timer
-                db.collection('scribble_rooms').doc(roomCode).update({
-                    timer: currentTimer - 1
-                });
-            }
-        }, 1000);
-    }
-
-    function advanceTurnSequence() {
-        if (!isHost || !localRoomState) return;
-
-        var nextRound = localRoomState.round;
-        var nextDrawerIdx = localRoomState.currentDrawerIndex + 1;
-
-        if (nextDrawerIdx >= localRoomState.players.length) {
-            nextDrawerIdx = 0;
-            nextRound += 1;
-        }
-
-        advanceToNextTurn(nextRound, nextDrawerIdx);
-    }
-
-    function advanceToNextTurn(roundVal, drawerIdx) {
-        if (roundVal > 3) {
-            // End Game!
-            db.collection('scribble_rooms').doc(roomCode).update({
-                status: 'gameover'
+                    }
+                ]
             });
-        } else {
-            // Set to selection status
-            db.collection('scribble_rooms').doc(roomCode).update({
-                status: 'selecting',
-                round: roundVal,
-                currentDrawerIndex: drawerIdx,
-                currentWord: '',
-                strokes: [],
-                guesses: [],
-                timer: 0
-            }).then(() => {
-                document.getElementById('word-choices-container').innerHTML = ''; // Ensure clean slate
-            });
-        }
+        });
+    } catch (err) {
+        isEndingTurn = false;
+        console.error('[Scribble] End turn failed:', err);
+    }
+}
+
+function advanceTurnSequence() {
+    turnAdvanceTimer = null;
+    if (!isHost || !localRoomState) return;
+
+    let nextRound = localRoomState.round;
+    let nextDrawerIdx = localRoomState.currentDrawerIndex + 1;
+
+    if (nextDrawerIdx >= localRoomState.players.length) {
+        nextDrawerIdx = 0;
+        nextRound += 1;
+    }
+    advanceToNextTurn(nextRound, nextDrawerIdx);
+}
+
+function advanceToNextTurn(roundVal, drawerIdx) {
+    if (!db || !roomCode) return;
+    if (roundVal > MAX_ROUNDS) {
+        db.collection('scribble_rooms').doc(roomCode).update({ status: 'gameover' })
+            .catch(err => showToast('Failed to end match: ' + err.message));
+        return;
     }
 
-})();
+    db.collection('scribble_rooms').doc(roomCode).update({
+        status: 'selecting',
+        round: roundVal,
+        currentDrawerIndex: drawerIdx,
+        currentWord: '',
+        strokes: [],
+        guesses: [],
+        timer: 0
+    }).catch(err => showToast('Failed to advance turn: ' + err.message));
+}
+
+refreshReconnectBanner();

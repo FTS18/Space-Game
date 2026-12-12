@@ -44,8 +44,8 @@ body {
     background: #120f1a;
     border: 3px solid #282335;
     display: grid;
-    grid-template-columns: repeat(15, 1fr);
-    grid-template-rows: repeat(15, 1fr);
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+    grid-template-rows: repeat(15, minmax(0, 1fr));
     gap: 1px;
     padding: 3px;
     box-sizing: border-box;
@@ -62,6 +62,10 @@ body {
     justify-content: center;
     align-items: center;
     position: relative;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
 }
 
 /* Color codes */
@@ -76,6 +80,28 @@ body {
 .cell.safe-blue   { background-color: rgba(0, 204, 255, 0.5) !important; border: 1px solid #00ccff !important; }
 .cell.safe-red    { background-color: rgba(255, 1, 70, 0.5) !important; border: 1px solid #ff0146 !important; }
 
+/* Safe Zone highlight & preview targets */
+.cell.target-preview {
+    box-shadow: inset 0 0 0 2px #dfc06f, 0 0 12px rgba(223, 192, 111, 0.75) !important;
+    background-color: rgba(223, 192, 111, 0.28) !important;
+}
+
+.cell.target-capture {
+    box-shadow: inset 0 0 0 2px #ff0146, 0 0 14px rgba(255, 1, 70, 0.85) !important;
+    background-color: rgba(255, 1, 70, 0.28) !important;
+    animation: capture-pulse 0.7s infinite alternate ease-in-out;
+}
+
+.center-goal-slot.target-preview {
+    outline: 2px dashed #dfc06f;
+    background: rgba(223, 192, 111, 0.25);
+}
+
+@keyframes capture-pulse {
+    0% { transform: scale(0.96); }
+    100% { transform: scale(1.04); }
+}
+
 /* Safe Star cell marks */
 .cell.safe-star::before {
     content: "★";
@@ -84,6 +110,7 @@ body {
     position: absolute;
     z-index: 2;
     text-shadow: 0 0 5px #dfc06f;
+    pointer-events: none;
 }
 
 /* Home Yards (6x6 large corner boxes) */
@@ -106,6 +133,7 @@ body {
 
 /* Home Spot pockets inside the yards */
 .home-spot {
+    position: relative;
     border-radius: 50%;
     border: 2px dashed rgba(255, 255, 255, 0.3);
     background: #08060d;
@@ -162,10 +190,37 @@ body {
     clip-path: polygon(0 100%, 50% 50%, 100% 100%);
 }
 
+/* Goal token pockets inside each center home triangle */
+.center-goal-slot {
+    position: absolute;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 5;
+}
+
+.goal-green  { left: 4%; top: 28%; width: 32%; height: 44%; }
+.goal-yellow { left: 28%; top: 4%; width: 44%; height: 32%; }
+.goal-blue   { right: 4%; top: 28%; width: 32%; height: 44%; }
+.goal-red    { left: 28%; bottom: 4%; width: 44%; height: 32%; }
+
+.center-goal-slot > .token {
+    width: 56%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+}
+
+.center-goal-slot .token-stack .token {
+    width: 36%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+}
+
 /* Tokens */
 .token {
-    width: 26px;
-    height: 26px;
+    width: 74%;
+    height: 74%;
+    aspect-ratio: 1 / 1;
     border-radius: 50%;
     box-sizing: border-box;
     display: inline-block;
@@ -192,18 +247,48 @@ body {
     padding: 2px;
     box-sizing: border-box;
     gap: 2px;
+    z-index: 10;
 }
 
 .token-stack .token {
-    width: 14px;
-    height: 14px;
+    width: 42%;
+    height: 42%;
+    aspect-ratio: 1 / 1;
     border-width: 1px;
+}
+
+.token-stack.token-stack-dense .token {
+    width: 28%;
+    height: 28%;
 }
 
 /* Bouncing highlights for movable active tokens */
 .token.movable {
     animation: active-bounce 0.6s infinite alternate ease-in-out;
     border-color: #ffffff !important;
+    box-shadow: 0 0 14px #ffffff, 0 0 6px #dfc06f !important;
+    z-index: 25 !important;
+    order: -1;
+}
+
+.token.token-shield {
+    outline: 2px solid #dfc06f;
+    outline-offset: 1px;
+}
+
+.stack-count-badge {
+    position: absolute;
+    bottom: -4px;
+    right: -4px;
+    background: #0e0c15;
+    color: #dfc06f;
+    border: 1px solid #dfc06f;
+    border-radius: 999px;
+    font-size: 10px;
+    line-height: 1;
+    padding: 1px 4px;
+    z-index: 30;
+    pointer-events: none;
 }
 
 @keyframes active-bounce {
@@ -224,13 +309,50 @@ body {
 }
 
 .hud-header {
-    margin-bottom: 15px;
+    margin-bottom: 12px;
     border-bottom: 2px solid #1c1828;
     padding-bottom: 10px;
 }
 
+.hud-header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.hud-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.hud-mini-btn {
+    padding: 4px 10px !important;
+    font-size: 13px !important;
+    line-height: 1.2;
+}
+
+.hud-danger-btn {
+    background: #5a121c !important;
+    border-color: #8f2232 !important;
+    color: #ffffff !important;
+}
+
+.hud-danger-btn:hover {
+    background: #7c1927 !important;
+    color: #ffffff !important;
+}
+
+.hud-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+}
+
 .hud-header h2 {
-    font-size: 32px;
+    font-size: 30px;
     margin: 0 !important;
     letter-spacing: 2px;
     color: #dfc06f;
@@ -244,8 +366,21 @@ body {
     padding: 3px 8px;
     font-size: 13px;
     letter-spacing: 1px;
-    margin-top: 5px;
     text-transform: uppercase;
+}
+
+#turn-timer-pill {
+    background: #1c1828;
+    border: 1px solid #dfc06f;
+    color: #dfc06f;
+    padding: 2px 8px;
+    font-size: 13px;
+    letter-spacing: 1px;
+}
+
+#turn-timer-pill.timer-urgent {
+    border-color: #ff0146;
+    color: #ff0146;
 }
 
 #players-list {
@@ -333,6 +468,12 @@ body {
     width: 60px;
     height: 60px;
     margin: 10px auto 20px;
+    cursor: pointer;
+}
+
+#dice-container.dice-disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
 }
 
 #dice-3d {
@@ -484,10 +625,123 @@ body {
     border-color: #282335;
 }
 
-.count-btn.selected {
+.count-btn.selected,
+.mode-select-btn.selected {
     background: #dfc06f;
     color: #0e0c15;
     border-color: #dfc06f;
+}
+
+.dice-btn-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mode-btn-stack,
+.online-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.count-row {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 12px 0;
+}
+
+.full-width-btn {
+    width: 100%;
+}
+
+.panel-note {
+    font-size: 13px !important;
+    margin: 0 0 10px 0 !important;
+    color: #9692a8 !important;
+}
+
+.divider-label {
+    border-top: 2px solid #282335;
+    margin: 6px 0 2px;
+    padding-top: 8px;
+    color: #9692a8;
+    font-size: 14px;
+}
+
+.uppercase-input {
+    text-transform: uppercase;
+}
+
+.room-code-highlight {
+    color: #dfc06f;
+    font-weight: bold;
+    font-size: 24px;
+}
+
+.lobby-hint {
+    font-size: 14px !important;
+    color: #9692a8 !important;
+    margin-bottom: 12px !important;
+}
+
+.lobby-players-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 14px 0;
+    text-align: left;
+    background: #1c1828;
+    padding: 12px 15px;
+    border: 2px solid #282335;
+}
+
+.bot-controls-row,
+.lobby-actions-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+    justify-content: center;
+}
+
+.reconnect-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: #1c1828;
+    border: 1px solid #00ccff;
+    color: #00ccff;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+
+.form-error {
+    color: #ff0146;
+    background: rgba(255, 1, 70, 0.1);
+    border: 1px solid rgba(255, 1, 70, 0.45);
+    padding: 8px 10px;
+    margin-top: 10px;
+    font-size: 14px;
+}
+
+.rules-list {
+    text-align: left;
+    color: #d7d4e2;
+    font-size: 16px;
+    line-height: 1.4;
+    padding-left: 18px;
+    margin: 0 0 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.rules-list strong {
+    color: #dfc06f;
 }
 
 .lobby-player-row {
@@ -553,34 +807,94 @@ body {
 
 @media (max-width: 768px), (orientation: portrait) {
     body {
-        overflow: hidden !important;
-        height: 100vh !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        height: auto !important;
+        min-height: 100vh !important;
+        align-items: flex-start !important;
     }
     #game-container {
         flex-direction: column;
-        height: 100vh;
-        overflow-y: auto;
-        padding-bottom: 30px;
+        height: auto;
+        min-height: 100vh;
+        overflow: visible;
+        gap: 8px;
+        padding: 8px 8px 16px 8px;
     }
     #board-container {
         width: 100%;
         height: auto;
         flex: none;
-        margin-bottom: 20px;
+        margin-bottom: 4px;
     }
     #hud-panel {
         width: 100%;
+        height: auto;
         border-left: none;
         border-top: 2px solid #1c1828;
         padding-left: 0;
-        padding-top: 15px;
+        padding-top: 8px;
         flex: none;
     }
     #board {
-        max-width: 95vw;
-        max-height: 95vw;
+        max-width: min(94vw, 52vh);
+        max-height: min(94vw, 52vh);
+    }
+    .hud-header {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        margin-bottom: 8px;
+        padding-bottom: 6px;
     }
     .hud-header h2 {
-        font-size: 26px;
+        font-size: 22px;
+    }
+    #mode-badge {
+        margin-top: 0;
+        font-size: 12px;
+    }
+    #players-list {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+        margin-bottom: 8px;
+    }
+    .player-row {
+        padding: 5px 8px;
+        font-size: 13px;
+    }
+    .player-row .dot {
+        width: 9px;
+        height: 9px;
+        margin-right: 6px;
+    }
+    .player-row .status {
+        font-size: 11px;
+    }
+    .dice-section {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        padding: 8px 12px;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+    .active-color-banner {
+        font-size: 16px;
+        padding: 4px 10px;
+    }
+    #dice-container {
+        margin: 4px auto;
+        transform: scale(0.8);
+    }
+    #roll-btn {
+        padding: 8px 14px;
+        font-size: 16px;
+    }
+    #game-logs {
+        max-height: 110px;
+        min-height: 70px;
     }
 }

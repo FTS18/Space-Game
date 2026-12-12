@@ -1,48 +1,132 @@
-document.addEventListener('DOMContentLoaded', () => {
-    // 1. Initialize Firebase from query parameters
-    const urlParams = new URLSearchParams(window.location.search);
-    const firebaseConfig = {
+// Finixx Tic Tac Toe Engine - Transactional Multiplayer & Fair Alternating AI
+
+let db = null;
+
+function ensureClientIdentity() {
+    try {
+        if (typeof firebase !== 'undefined' && Array.isArray(firebase.apps) && firebase.apps.length > 0 && firebase.auth) {
+            const current = firebase.auth().currentUser;
+            if (current && current.uid) return current.uid;
+        }
+    } catch {
+        // Ignore uninitialized Firebase before config handshake
+    }
+    try {
+        const existing = window.sessionStorage.getItem('finixx_ttt_uid');
+        if (existing) return existing;
+        const created = (window.crypto && window.crypto.randomUUID)
+            ? window.crypto.randomUUID()
+            : 'guest_' + Math.random().toString(36).slice(2, 12);
+        window.sessionStorage.setItem('finixx_ttt_uid', created);
+        return created;
+    } catch {
+        if (!window._tttUid) window._tttUid = 'guest_' + Math.random().toString(36).slice(2, 12);
+        return window._tttUid;
+    }
+}
+
+let myUid = ensureClientIdentity();
+
+function saveRoomSession(code, name) {
+    try {
+        if (code) window.sessionStorage.setItem('finixx_ttt_room', code);
+        if (name) window.sessionStorage.setItem('finixx_ttt_name', name);
+    } catch { /* Ignore */ }
+}
+
+function getRoomSession() {
+    try {
+        return {
+            code: window.sessionStorage.getItem('finixx_ttt_room') || '',
+            name: window.sessionStorage.getItem('finixx_ttt_name') || ''
+        };
+    } catch {
+        return { code: '', name: '' };
+    }
+}
+
+function clearRoomSession() {
+    try {
+        window.sessionStorage.removeItem('finixx_ttt_room');
+    } catch { /* Ignore */ }
+}
+
+function initTicTacToeFirebase(config) {
+    if (db || !config || !config.apiKey) return;
+    try {
+        if (typeof firebase !== 'undefined') {
+            if (!firebase.apps.length) firebase.initializeApp(config);
+            db = firebase.firestore();
+            myUid = ensureClientIdentity();
+        }
+    } catch (e) {
+        console.error('[TicTacToe] Firebase init failed:', e);
+    }
+}
+
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('apiKey')) {
+    initTicTacToeFirebase({
         apiKey: urlParams.get('apiKey'),
         authDomain: urlParams.get('authDomain'),
         projectId: urlParams.get('projectId'),
         storageBucket: urlParams.get('storageBucket'),
         messagingSenderId: urlParams.get('messagingSenderId'),
         appId: urlParams.get('appId')
-    };
-
-    let db = null;
-    if (firebaseConfig.apiKey) {
-        try {
-            firebase.initializeApp(firebaseConfig);
-            db = firebase.firestore();
-        } catch (e) {
-            console.error("Firebase init failed:", e);
+    });
+} else {
+    window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin || event.source !== window.parent) return;
+        if (event.data && event.data.type === 'FINIXX_FIREBASE_CONFIG') {
+            initTicTacToeFirebase(event.data.config);
         }
+    });
+    if (window.parent && window.parent !== window) {
+        const req = () => {
+            if (db) return;
+            window.parent.postMessage({ type: 'FINIXX_REQUEST_FIREBASE_CONFIG' }, window.location.origin);
+        };
+        req();
+        let tries = 0;
+        const id = setInterval(() => {
+            if (db || tries >= 8) {
+                clearInterval(id);
+                return;
+            }
+            tries++;
+            req();
+        }, 250);
     }
+}
 
-    // 2. Core Game Variables
+function bootstrap() {
     let board = Array(9).fill(null);
     let currentPlayer = 'X';
     let gameActive = true;
-    let gameMode = 'pvp'; // pvp, pve, or online
-    let difficulty = 'easy'; // easy or hard
-    
+    let gameMode = 'pvp'; // pvp, pve, online
+    let difficulty = 'easy';
+
     let scoreX = 0;
     let scoreO = 0;
     let scoreTies = 0;
+    let startingMark = 'X';
 
-    // Online game states
     let roomCode = '';
     let playerName = '';
-    let myRole = ''; // 'X' or 'O'
+    let myRole = '';
     let unsubscribeRoom = null;
     let localRoomData = null;
+    let isSubmittingOnlineMove = false;
+    let lastOnlineGameoverKey = '';
+    let aiMoveTimer = null;
+    let modalTimerId = null;
 
-    const winningConditions = [
+    const WINNING_CONDITIONS = [
         [0, 1, 2], [3, 4, 5], [6, 7, 8],
         [0, 3, 6], [1, 4, 7], [2, 5, 8],
         [0, 4, 8], [2, 4, 6]
     ];
+    const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
     const cells = document.querySelectorAll('.cell');
     const playerIndicator = document.getElementById('current-player');
@@ -52,7 +136,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const labelX = document.getElementById('label-x');
     const labelO = document.getElementById('label-o');
 
-    // Mode Buttons Selectors
     const btnPvP = document.getElementById('btn-pvp');
     const btnPvE = document.getElementById('btn-pve');
     const btnOnline = document.getElementById('btn-online');
@@ -60,139 +143,130 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnEasy = document.getElementById('btn-easy');
     const btnHard = document.getElementById('btn-hard');
 
-    // Online Lobby Selectors
     const lobbyOverlay = document.getElementById('lobby-overlay');
     const lobbySetupView = document.getElementById('lobby-setup-view');
     const lobbyWaitingView = document.getElementById('lobby-waiting-view');
-    const btnCreateRoom = document.getElementById('btn-create-room');
-    const btnJoinRoom = document.getElementById('btn-join-room');
-    const btnCancelOnline = document.getElementById('btn-cancel-online');
-    const btnLeaveLobby = document.getElementById('btn-leave-lobby');
 
-    // Mode Select Handlers
-    btnPvP.addEventListener('click', () => {
-        setGameMode('pvp');
-        resetScores();
-        restartRound();
-    });
-    btnPvE.addEventListener('click', () => {
-        setGameMode('pve');
-        resetScores();
-        restartRound();
-    });
-    btnOnline.addEventListener('click', () => {
-        if (!db) {
-            alert("Online play is unavailable. Firebase credentials missing!");
-            return;
-        }
-        setGameMode('online');
-    });
-
-    btnEasy.addEventListener('click', () => {
-        setDifficulty('easy');
-        restartRound();
-    });
-    btnHard.addEventListener('click', () => {
-        setDifficulty('hard');
-        restartRound();
-    });
-
-    function setGameMode(mode) {
-        gameMode = mode;
-        btnPvP.classList.remove('active');
-        btnPvE.classList.remove('active');
-        btnOnline.classList.remove('active');
-        diffSelectDiv.style.display = 'none';
-
-        if (mode === 'pvp') {
-            btnPvP.classList.add('active');
-            labelX.innerText = 'PLAYER X';
-            labelO.innerText = 'PLAYER O';
-            closeOnlineSession();
-        } else if (mode === 'pve') {
-            btnPvE.classList.add('active');
-            diffSelectDiv.style.display = 'flex';
-            labelX.innerText = 'PLAYER X';
-            labelO.innerText = 'COMPUTER';
-            closeOnlineSession();
-        } else if (mode === 'online') {
-            btnOnline.classList.add('active');
-            // Show setup dialog
-            lobbyOverlay.style.display = 'flex';
-            lobbySetupView.style.display = 'flex';
-            lobbyWaitingView.style.display = 'none';
-        }
-        if (window.playLaserSound) window.playLaserSound();
+    function clearPendingTimers() {
+        if (aiMoveTimer) { clearTimeout(aiMoveTimer); aiMoveTimer = null; }
+        if (modalTimerId) { clearTimeout(modalTimerId); modalTimerId = null; }
     }
 
-    function setDifficulty(diff) {
-        difficulty = diff;
-        if (diff === 'easy') {
-            btnEasy.classList.add('active');
-            btnHard.classList.remove('active');
-        } else {
-            btnEasy.classList.remove('active');
-            btnHard.classList.add('active');
-        }
-        if (window.playLaserSound) window.playLaserSound();
+    function updateTurnIndicator() {
+        playerIndicator.textContent = currentPlayer;
+        playerIndicator.className = currentPlayer === 'X' ? 'gold-text' : 'red-text';
+    }
+
+    function updateScoreboard() {
+        scoreXDisplay.textContent = String(scoreX);
+        scoreODisplay.textContent = String(scoreO);
+        scoreTiesDisplay.textContent = String(scoreTies);
     }
 
     function resetScores() {
         scoreX = 0;
         scoreO = 0;
         scoreTies = 0;
+        startingMark = 'X';
         updateScoreboard();
     }
 
-    function updateScoreboard() {
-        scoreXDisplay.innerText = scoreX;
-        scoreODisplay.innerText = scoreO;
-        scoreTiesDisplay.innerText = scoreTies;
+    function refreshReconnectBanner() {
+        const saved = getRoomSession();
+        const banner = document.getElementById('reconnect-banner');
+        const label = document.getElementById('reconnect-label');
+        const nameInput = document.getElementById('player-name-input');
+        if (nameInput && !nameInput.value && saved.name) nameInput.value = saved.name;
+        if (banner && label) {
+            if (saved.code && /^[A-Z0-9]{4}$/.test(saved.code)) {
+                label.textContent = `Resume ${saved.code}`;
+                banner.style.display = 'flex';
+            } else {
+                banner.style.display = 'none';
+            }
+        }
     }
 
-    // Cell Click handler
-    cells.forEach(cell => {
-        cell.addEventListener('click', () => handleCellClick(cell));
+    function setGameMode(mode) {
+        clearPendingTimers();
+        gameMode = mode;
+        btnPvP.classList.toggle('active', mode === 'pvp');
+        btnPvE.classList.toggle('active', mode === 'pve');
+        btnOnline.classList.toggle('active', mode === 'online');
+        diffSelectDiv.style.display = mode === 'pve' ? 'flex' : 'none';
+
+        if (mode === 'pvp') {
+            labelX.textContent = 'PLAYER X';
+            labelO.textContent = 'PLAYER O';
+            closeOnlineSession();
+        } else if (mode === 'pve') {
+            labelX.textContent = 'PLAYER X';
+            labelO.textContent = 'COMPUTER';
+            closeOnlineSession();
+        } else if (mode === 'online') {
+            lobbyOverlay.style.display = 'flex';
+            lobbySetupView.style.display = 'flex';
+            lobbyWaitingView.style.display = 'none';
+            refreshReconnectBanner();
+        }
+        if (window.playLaserSound) window.playLaserSound();
+    }
+
+    function setDifficulty(diff) {
+        difficulty = diff;
+        btnEasy.classList.toggle('active', diff === 'easy');
+        btnHard.classList.toggle('active', diff === 'hard');
+        if (window.playLaserSound) window.playLaserSound();
+    }
+
+    btnPvP.addEventListener('click', () => { setGameMode('pvp'); resetScores(); restartRound(); });
+    btnPvE.addEventListener('click', () => { setGameMode('pve'); resetScores(); restartRound(); });
+    btnOnline.addEventListener('click', () => {
+        if (!db) {
+            alert('Online play is unavailable. Firebase configuration not ready.');
+            return;
+        }
+        setGameMode('online');
     });
+    btnEasy.addEventListener('click', () => { setDifficulty('easy'); resetScores(); restartRound(); });
+    btnHard.addEventListener('click', () => { setDifficulty('hard'); resetScores(); restartRound(); });
+
+    document.getElementById('btn-play-again-modal')?.addEventListener('click', restartRound);
+
+    cells.forEach(cell => cell.addEventListener('click', () => handleCellClick(cell)));
 
     function handleCellClick(cell) {
-        const index = parseInt(cell.getAttribute('data-index'));
+        const index = parseInt(cell.getAttribute('data-index'), 10);
+        if (!Number.isInteger(index) || index < 0 || index > 8) return;
 
         if (gameMode === 'online') {
-            // Online turns checks
             if (!localRoomData || localRoomData.status !== 'playing' || !gameActive) return;
-            if (localRoomData.currentPlayer !== myRole) return; // Not my turn!
-            if (board[index] !== null) return; // Already marked
-
+            if (isSubmittingOnlineMove || localRoomData.currentPlayer !== myRole || board[index] !== null) return;
             makeOnlineMove(index);
             return;
         }
 
-        // Local Modes check
-        if (board[index] !== null || !gameActive) return;
+        if (!gameActive || board[index] !== null) return;
+        if (gameMode === 'pve' && currentPlayer !== 'X') return;
 
         makeMove(index, currentPlayer);
 
         const winCond = getWinningCondition(board, currentPlayer);
         if (winCond) {
             drawWinLine(winCond);
-            endRound(currentPlayer + ' WINS!');
+            endRound(currentPlayer, `${currentPlayer} WINS!`);
             return;
         }
-
         if (checkTie(board)) {
-            endRound('TIE GAME!');
+            endRound('tie', 'TIE GAME!');
             return;
         }
 
-        // Switch Turn
-        currentPlayer = (currentPlayer === 'X') ? 'O' : 'X';
-        playerIndicator.innerText = currentPlayer;
-        playerIndicator.className = (currentPlayer === 'X') ? 'gold-text' : 'red-text';
+        currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+        updateTurnIndicator();
 
-        // Trigger AI if computer's turn
         if (gameMode === 'pve' && currentPlayer === 'O' && gameActive) {
-            setTimeout(makeAIMove, 400);
+            aiMoveTimer = setTimeout(makeAIMove, 380);
         }
     }
 
@@ -200,112 +274,150 @@ document.addEventListener('DOMContentLoaded', () => {
         board[index] = player;
         const cell = cells[index];
         cell.classList.remove('x-mark', 'o-mark');
-        cell.classList.add(player.toLowerCase() + '-mark');
-        
+        cell.classList.add(`${player.toLowerCase()}-mark`);
         if (player === 'X') {
             if (window.playCoinSound) window.playCoinSound();
-        } else {
-            if (window.playLaserSound) window.playLaserSound();
+        } else if (window.playLaserSound) {
+            window.playLaserSound();
         }
     }
 
     // ==========================================
-    // MULTIPLAYER REAL-TIME ENGINE
+    // ONLINE MULTIPLAYER ENGINE (Transactional)
     // ==========================================
-    btnCancelOnline.addEventListener('click', () => {
-        setGameMode('pvp');
+    document.getElementById('btn-cancel-online')?.addEventListener('click', () => setGameMode('pvp'));
+    document.getElementById('btn-create-room')?.addEventListener('click', createOnlineRoom);
+    document.getElementById('btn-join-room')?.addEventListener('click', () => joinOnlineRoom());
+    document.getElementById('btn-rejoin-room')?.addEventListener('click', () => {
+        const saved = getRoomSession();
+        if (saved.code) joinOnlineRoom(saved.code);
     });
-
-    btnCreateRoom.addEventListener('click', createOnlineRoom);
-    btnJoinRoom.addEventListener('click', joinOnlineRoom);
-    btnLeaveLobby.addEventListener('click', () => {
-        leaveOnlineRoom();
+    document.getElementById('btn-leave-lobby')?.addEventListener('click', async () => {
+        await leaveOnlineRoom();
         setGameMode('pvp');
+        resetScores();
+        restartRound();
     });
 
     function generateRoomCode() {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         let code = '';
         for (let i = 0; i < 4; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
+            code += ROOM_ALPHABET.charAt(Math.floor(Math.random() * ROOM_ALPHABET.length));
         }
         return code;
     }
 
-    function createOnlineRoom() {
-        playerName = document.getElementById('player-name-input').value.trim();
-        if (!playerName) {
-            playerName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
-        }
-        roomCode = generateRoomCode();
-        myRole = 'X'; // Creator gets X
-
-        db.collection('tictactoe_rooms').doc(roomCode).set({
-            roomCode: roomCode,
-            status: 'waiting',
-            players: [{ name: playerName, role: 'X' }],
-            board: Array(9).fill(null),
-            currentPlayer: 'X',
-            scores: { X: 0, O: 0, Ties: 0 },
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        }).then(() => {
-            enterLobby();
-        }).catch(err => {
-            alert("Error creating room: " + err.message);
-        });
+    function sanitizeNickname(raw) {
+        return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
     }
 
-    function joinOnlineRoom() {
-        playerName = document.getElementById('player-name-input').value.trim();
-        if (!playerName) {
-            playerName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+    async function createOnlineRoom() {
+        if (!db) return;
+        myUid = ensureClientIdentity();
+        let name = sanitizeNickname(document.getElementById('player-name-input')?.value);
+        if (!name) name = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const candidateCode = generateRoomCode();
+            const ref = db.collection('tictactoe_rooms').doc(candidateCode);
+            try {
+                await db.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (snap.exists) throw new Error('ROOM_EXISTS');
+                    tx.set(ref, {
+                        roomCode: candidateCode,
+                        status: 'waiting',
+                        players: [{ name, role: 'X', uid: myUid }],
+                        board: Array(9).fill(null),
+                        currentPlayer: 'X',
+                        scores: { X: 0, O: 0, Ties: 0 },
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                });
+                playerName = name;
+                roomCode = candidateCode;
+                myRole = 'X';
+                saveRoomSession(roomCode, playerName);
+                enterLobby();
+                return;
+            } catch (err) {
+                if (err && err.message === 'ROOM_EXISTS') continue;
+                alert('Error creating room: ' + (err?.message || err));
+                return;
+            }
         }
-        roomCode = document.getElementById('room-code-input').value.trim().toUpperCase();
-        if (!roomCode || roomCode.length !== 4) {
-            alert("Please enter a valid 4-letter room code!");
+        alert('Could not create unique room code. Please try again.');
+    }
+
+    async function joinOnlineRoom(overrideCode) {
+        if (!db) return;
+        myUid = ensureClientIdentity();
+        let desiredName = sanitizeNickname(document.getElementById('player-name-input')?.value || getRoomSession().name);
+        if (!desiredName) desiredName = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+
+        const targetCode = String(overrideCode || document.getElementById('room-code-input')?.value || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{4}$/.test(targetCode)) {
+            alert('Please enter a valid 4-letter room code!');
             return;
         }
 
-        const roomRef = db.collection('tictactoe_rooms').doc(roomCode);
-        roomRef.get().then(doc => {
-            if (!doc.exists) {
-                alert("Room not found!");
-                return;
-            }
-            const data = doc.data();
-            if (data.status !== 'waiting') {
-                alert("Lobby is already active/full!");
-                return;
-            }
+        const roomRef = db.collection('tictactoe_rooms').doc(targetCode);
+        let finalName = desiredName;
+        let assignedRole = 'O';
 
-            const list = data.players || [];
-            if (list.length >= 2) {
-                alert("Room is full!");
-                return;
-            }
+        try {
+            await db.runTransaction(async tx => {
+                const doc = await tx.get(roomRef);
+                if (!doc.exists) throw new Error('Room not found!');
+                const data = doc.data();
+                const list = Array.isArray(data.players) ? [...data.players] : [];
+                const existing = list.find(p => p.uid === myUid);
 
-            list.push({ name: playerName, role: 'O' });
-            myRole = 'O'; // Joiner gets O
+                if (existing) {
+                    finalName = existing.name;
+                    assignedRole = existing.role;
+                    return;
+                }
 
-            roomRef.update({
-                players: list,
-                status: 'playing' // Auto start when 2nd player joins!
-            }).then(() => {
-                enterLobby();
+                if (data.status !== 'waiting') throw new Error('Lobby is already active/full!');
+                if (list.length >= 2) throw new Error('Room is full!');
+
+                finalName = desiredName;
+                if (list.some(p => String(p.name || '').toLowerCase() === finalName.toLowerCase())) {
+                    finalName = `${desiredName.slice(0, 12)}#${Math.floor(Math.random() * 90 + 10)}`;
+                }
+
+                assignedRole = list.some(p => p.role === 'X') ? 'O' : 'X';
+                list.push({ name: finalName, role: assignedRole, uid: myUid });
+                tx.update(roomRef, {
+                    players: list,
+                    board: Array(9).fill(null),
+                    status: list.length >= 2 ? 'playing' : 'waiting'
+                });
             });
-        }).catch(err => {
-            alert("Error joining lobby: " + err.message);
-        });
+
+            playerName = finalName;
+            roomCode = targetCode;
+            myRole = assignedRole;
+            saveRoomSession(roomCode, playerName);
+            enterLobby();
+        } catch (err) {
+            if (overrideCode) clearRoomSession();
+            refreshReconnectBanner();
+            alert(err?.message || 'Error joining lobby.');
+        }
     }
 
     function enterLobby() {
         lobbySetupView.style.display = 'none';
         lobbyWaitingView.style.display = 'flex';
-        document.getElementById('lobby-code-display').innerText = roomCode;
+        document.getElementById('lobby-code-display').textContent = roomCode;
+        lastOnlineGameoverKey = '';
 
+        if (unsubscribeRoom) unsubscribeRoom();
         unsubscribeRoom = db.collection('tictactoe_rooms').doc(roomCode).onSnapshot(doc => {
             if (!doc.exists) {
-                alert("Room disconnected!");
+                clearRoomSession();
                 leaveOnlineRoom();
                 setGameMode('pvp');
                 return;
@@ -314,62 +426,70 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function leaveOnlineRoom() {
-        closeOnlineSession();
-        // Reset local variables
+    async function leaveOnlineRoom() {
+        await closeOnlineSession();
+        clearRoomSession();
         roomCode = '';
         playerName = '';
         myRole = '';
         localRoomData = null;
+        lastOnlineGameoverKey = '';
     }
 
-    function closeOnlineSession() {
+    async function closeOnlineSession() {
         if (unsubscribeRoom) {
             unsubscribeRoom();
             unsubscribeRoom = null;
         }
-
-        if (roomCode && playerName) {
+        if (db && roomCode && myRole) {
             const roomRef = db.collection('tictactoe_rooms').doc(roomCode);
-            roomRef.get().then(doc => {
-                if (doc.exists) {
+            const leavingRole = myRole;
+            try {
+                await db.runTransaction(async tx => {
+                    const doc = await tx.get(roomRef);
+                    if (!doc.exists) return;
                     const data = doc.data();
-                    const players = data.players || [];
-                    const updated = players.filter(p => p.name !== playerName);
-                    
+                    const updated = (data.players || []).filter(p => p.role !== leavingRole);
                     if (updated.length === 0) {
-                        roomRef.delete();
+                        tx.delete(roomRef);
                     } else {
-                        roomRef.update({ players: updated, status: 'waiting' });
+                        tx.update(roomRef, {
+                            players: updated,
+                            board: Array(9).fill(null),
+                            currentPlayer: 'X',
+                            status: 'waiting'
+                        });
                     }
-                }
-            });
+                });
+            } catch { /* Ignore */ }
         }
         lobbyOverlay.style.display = 'none';
     }
 
     function handleOnlineStateUpdate(data) {
         localRoomData = data;
+        const list = Array.isArray(data.players) ? data.players : [];
+        const p1 = list.find(p => p.role === 'X');
+        const p2 = list.find(p => p.role === 'O');
 
-        // Sync player cards labels
-        const p1 = data.players.find(p => p.role === 'X');
-        const p2 = data.players.find(p => p.role === 'O');
+        labelX.textContent = p1 ? p1.name.toUpperCase() : 'WAITING...';
+        labelO.textContent = p2 ? p2.name.toUpperCase() : 'WAITING...';
 
-        labelX.innerText = p1 ? p1.name.toUpperCase() : 'WAITING...';
-        labelO.innerText = p2 ? p2.name.toUpperCase() : 'WAITING...';
-
-        // Reconcile wait views
         const playersList = document.getElementById('lobby-players-list');
         playersList.innerHTML = '';
-        data.players.forEach(p => {
+        list.forEach(p => {
             const div = document.createElement('div');
             div.className = 'lobby-player-row';
-            div.innerHTML = `<span>${p.name.toUpperCase()}</span> <span>MARK: ${p.role}</span>`;
+            const left = document.createElement('span');
+            left.textContent = String(p.name || 'PLAYER').toUpperCase();
+            const right = document.createElement('span');
+            right.textContent = `MARK: ${p.role}`;
+            div.appendChild(left);
+            div.appendChild(right);
             playersList.appendChild(div);
         });
 
-        // Toggle state overlays
-        if (data.status === 'playing') {
+        if (data.status === 'playing' || data.status === 'gameover') {
             lobbyOverlay.style.display = 'none';
         } else {
             lobbyOverlay.style.display = 'flex';
@@ -377,73 +497,92 @@ document.addEventListener('DOMContentLoaded', () => {
             lobbyWaitingView.style.display = 'flex';
         }
 
-        // Sync board tiles
-        board = data.board;
+        board = Array.isArray(data.board) ? data.board : Array(9).fill(null);
         cells.forEach((cell, idx) => {
             const mark = board[idx];
             cell.classList.remove('x-mark', 'o-mark');
-            if (mark) {
-                cell.classList.add(mark.toLowerCase() + '-mark');
-            }
+            if (mark) cell.classList.add(`${mark.toLowerCase()}-mark`);
         });
 
-        // Sync turn indicators
-        currentPlayer = data.currentPlayer;
-        playerIndicator.innerText = currentPlayer;
-        playerIndicator.className = (currentPlayer === 'X') ? 'gold-text' : 'red-text';
+        currentPlayer = data.currentPlayer === 'O' ? 'O' : 'X';
+        updateTurnIndicator();
 
-        // Sync scores
-        scoreX = data.scores.X;
-        scoreO = data.scores.O;
-        scoreTies = data.scores.Ties;
+        scoreX = Number(data.scores?.X) || 0;
+        scoreO = Number(data.scores?.O) || 0;
+        scoreTies = Number(data.scores?.Ties) || 0;
         updateScoreboard();
 
-        // Local check for round over to draw line / show modal
         evaluateOnlineRoundEnd(data);
     }
 
     function makeOnlineMove(index) {
-        const newBoard = [...board];
-        newBoard[index] = myRole;
+        if (!db || !roomCode || isSubmittingOnlineMove) return;
+        isSubmittingOnlineMove = true;
+        const roomRef = db.collection('tictactoe_rooms').doc(roomCode);
 
-        const nextPlayer = (myRole === 'X') ? 'O' : 'X';
-        const winCond = getWinningCondition(newBoard, myRole);
+        db.runTransaction(async tx => {
+            const snap = await tx.get(roomRef);
+            if (!snap.exists) return;
+            const data = snap.data();
+            if (data.status !== 'playing' || data.currentPlayer !== myRole) return;
+            const curBoard = Array.isArray(data.board) ? [...data.board] : Array(9).fill(null);
+            if (curBoard[index] !== null) return;
 
-        let targetStatus = 'playing';
-        const newScores = { X: scoreX, O: scoreO, Ties: scoreTies };
+            curBoard[index] = myRole;
+            const nextPlayer = myRole === 'X' ? 'O' : 'X';
+            const winCond = getWinningCondition(curBoard, myRole);
 
-        if (winCond) {
-            targetStatus = 'gameover';
-            if (myRole === 'X') newScores.X++;
-            else newScores.O++;
-        } else if (checkTie(newBoard)) {
-            targetStatus = 'gameover';
-            newScores.Ties++;
-        }
+            let targetStatus = 'playing';
+            const newScores = {
+                X: Number(data.scores?.X) || 0,
+                O: Number(data.scores?.O) || 0,
+                Ties: Number(data.scores?.Ties) || 0
+            };
 
-        db.collection('tictactoe_rooms').doc(roomCode).update({
-            board: newBoard,
-            currentPlayer: nextPlayer,
-            status: targetStatus,
-            scores: newScores
-        }).catch(err => console.log("Make move failed:", err));
+            if (winCond) {
+                targetStatus = 'gameover';
+                if (myRole === 'X') newScores.X++;
+                else newScores.O++;
+            } else if (checkTie(curBoard)) {
+                targetStatus = 'gameover';
+                newScores.Ties++;
+            }
+
+            tx.update(roomRef, {
+                board: curBoard,
+                currentPlayer: nextPlayer,
+                status: targetStatus,
+                scores: newScores
+            });
+        })
+        .catch(err => console.log('Make move failed:', err))
+        .finally(() => { isSubmittingOnlineMove = false; });
     }
 
     function evaluateOnlineRoundEnd(data) {
-        // Draw winning line if anyone won
         const winCondX = getWinningCondition(data.board, 'X');
         const winCondO = getWinningCondition(data.board, 'O');
+        const roundKey = `${data.status}_${data.scores?.X}_${data.scores?.O}_${data.scores?.Ties}`;
 
         if (winCondX) {
             drawWinLine(winCondX);
-            triggerModalTimeout('PLAYER X WINS!', data);
+            if (roundKey !== lastOnlineGameoverKey) {
+                lastOnlineGameoverKey = roundKey;
+                triggerModalTimeout('PLAYER X WINS!', data);
+            }
         } else if (winCondO) {
             drawWinLine(winCondO);
-            triggerModalTimeout('PLAYER O WINS!', data);
+            if (roundKey !== lastOnlineGameoverKey) {
+                lastOnlineGameoverKey = roundKey;
+                triggerModalTimeout('PLAYER O WINS!', data);
+            }
         } else if (checkTie(data.board) && data.status === 'gameover') {
-            triggerModalTimeout('TIE GAME!', data);
+            if (roundKey !== lastOnlineGameoverKey) {
+                lastOnlineGameoverKey = roundKey;
+                triggerModalTimeout('TIE GAME!', data);
+            }
         } else {
-            // Hide win lines and modal if playing
+            lastOnlineGameoverKey = '';
             const svg = document.getElementById('win-line-svg');
             if (svg) svg.style.display = 'none';
             const modal = document.getElementById('game-modal');
@@ -452,76 +591,74 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    let modalTimerId = null;
     function triggerModalTimeout(titleText, data) {
         gameActive = false;
         if (modalTimerId) clearTimeout(modalTimerId);
 
         modalTimerId = setTimeout(() => {
+            modalTimerId = null;
             if (window.showGameModal) {
-                const scoreSummary = `${labelX.innerText}: ${data.scores.X} | ${labelO.innerText}: ${data.scores.O} | Ties: ${data.scores.Ties}`;
-                window.showGameModal(titleText, scoreSummary);
+                const scoreSummary = `${labelX.textContent}: ${data.scores.X} | ${labelO.textContent}: ${data.scores.O} | Ties: ${data.scores.Ties}`;
+                const didWin = titleText.includes(`PLAYER ${myRole} WINS`);
+                const isTie = titleText.includes('TIE');
+                const onlinePoints = didWin ? 300 : isTie ? 100 : 0;
+                window.showGameModal(titleText, scoreSummary, onlinePoints);
             }
-        }, 800);
+        }, 700);
     }
 
     // ==========================================
-    // LOCAL ENGINE / FALLBACKS
+    // LOCAL & AI ENGINE (Randomized Minimax Ties)
     // ==========================================
     function makeAIMove() {
-        if (!gameActive) return;
+        aiMoveTimer = null;
+        if (!gameActive || gameMode !== 'pve' || currentPlayer !== 'O') return;
 
-        let bestMove;
-        if (difficulty === 'easy') {
-            bestMove = getRandomMove();
-        } else {
-            bestMove = getMinimaxMove();
-        }
-
-        if (bestMove !== undefined && bestMove !== null) {
+        const bestMove = difficulty === 'easy' ? getRandomMove() : getMinimaxMove();
+        if (bestMove !== null && bestMove !== undefined) {
             makeMove(bestMove, 'O');
 
             const winCond = getWinningCondition(board, 'O');
             if (winCond) {
                 drawWinLine(winCond);
-                endRound(gameMode === 'pve' ? 'COMPUTER WINS!' : 'PLAYER O WINS!');
+                endRound('O', 'COMPUTER WINS!');
                 return;
             }
-
             if (checkTie(board)) {
-                endRound('TIE GAME!');
+                endRound('tie', 'TIE GAME!');
                 return;
             }
 
             currentPlayer = 'X';
-            playerIndicator.innerText = currentPlayer;
-            playerIndicator.className = 'gold-text';
+            updateTurnIndicator();
         }
     }
 
     function getRandomMove() {
-        const emptyIndices = board.map((val, idx) => val === null ? idx : null).filter(val => val !== null);
-        if (emptyIndices.length === 0) return null;
-        return emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+        const empty = [];
+        for (let i = 0; i < 9; i++) {
+            if (board[i] === null) empty.push(i);
+        }
+        return empty.length ? empty[Math.floor(Math.random() * empty.length)] : null;
     }
 
     function getMinimaxMove() {
         let bestVal = -Infinity;
-        let bestMove = null;
-
+        let tiedMoves = [];
         for (let i = 0; i < 9; i++) {
             if (board[i] === null) {
-                board[i] = 'O'; // Computer marker
-                let moveVal = minimax(board, 0, false);
+                board[i] = 'O';
+                const val = minimax(board, 0, false);
                 board[i] = null;
-
-                if (moveVal > bestVal) {
-                    bestVal = moveVal;
-                    bestMove = i;
+                if (val > bestVal) {
+                    bestVal = val;
+                    tiedMoves = [i];
+                } else if (val === bestVal) {
+                    tiedMoves.push(i);
                 }
             }
         }
-        return bestMove;
+        return tiedMoves.length ? tiedMoves[Math.floor(Math.random() * tiedMoves.length)] : null;
     }
 
     function minimax(tempBoard, depth, isMax) {
@@ -539,123 +676,121 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
             return best;
-        } else {
-            let best = Infinity;
-            for (let i = 0; i < 9; i++) {
-                if (tempBoard[i] === null) {
-                    tempBoard[i] = 'X';
-                    best = Math.min(best, minimax(tempBoard, depth + 1, true));
-                    tempBoard[i] = null;
-                }
-            }
-            return best;
         }
+        let best = Infinity;
+        for (let i = 0; i < 9; i++) {
+            if (tempBoard[i] === null) {
+                tempBoard[i] = 'X';
+                best = Math.min(best, minimax(tempBoard, depth + 1, true));
+                tempBoard[i] = null;
+            }
+        }
+        return best;
     }
 
     function checkWin(tempBoard, player) {
-        return winningConditions.some(condition => {
-            return condition.every(index => tempBoard[index] === player);
-        });
+        return WINNING_CONDITIONS.some(cond => cond.every(idx => tempBoard[idx] === player));
     }
 
     function getWinningCondition(tempBoard, player) {
-        return winningConditions.find(condition => {
-            return condition.every(index => tempBoard[index] === player);
-        });
+        return WINNING_CONDITIONS.find(cond => cond.every(idx => tempBoard[idx] === player));
     }
 
     function drawWinLine(condition) {
         const startCell = cells[condition[0]];
         const endCell = cells[condition[2]];
-        
         const boardElem = document.querySelector('.board');
         const boardRect = boardElem.getBoundingClientRect();
         const startRect = startCell.getBoundingClientRect();
         const endRect = endCell.getBoundingClientRect();
-        
+
         const x1 = startRect.left - boardRect.left + startRect.width / 2;
         const y1 = startRect.top - boardRect.top + startRect.height / 2;
         const x2 = endRect.left - boardRect.left + endRect.width / 2;
         const y2 = endRect.top - boardRect.top + endRect.height / 2;
-        
+
         const svg = document.getElementById('win-line-svg');
         const line = document.getElementById('win-line');
-        
-        const length = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-        
-        line.setAttribute('x1', x1);
-        line.setAttribute('y1', y1);
-        line.setAttribute('x2', x2);
-        line.setAttribute('y2', y2);
-        line.setAttribute('stroke-dasharray', length);
-        line.setAttribute('stroke-dashoffset', length);
-        
+        const length = Math.hypot(x2 - x1, y2 - y1);
+
+        line.setAttribute('x1', String(x1));
+        line.setAttribute('y1', String(y1));
+        line.setAttribute('x2', String(x2));
+        line.setAttribute('y2', String(y2));
+        line.setAttribute('stroke-dasharray', String(length));
+        line.setAttribute('stroke-dashoffset', String(length));
         svg.style.display = 'block';
-        
         line.getBoundingClientRect();
         line.setAttribute('stroke-dashoffset', '0');
     }
 
     function checkTie(tempBoard) {
-        return tempBoard.every(cell => cell !== null);
+        return Array.isArray(tempBoard) && tempBoard.every(cell => cell !== null);
     }
 
-    function endRound(resultText) {
+    function endRound(winner, resultText) {
         gameActive = false;
+        if (modalTimerId) clearTimeout(modalTimerId);
 
-        // Update score tallies
-        if (resultText.includes('WINS') && currentPlayer === 'X') {
-            scoreX++;
-        } else if (resultText.includes('WINS') || resultText.includes('COMPUTER WINS')) {
-            scoreO++;
-        } else {
-            scoreTies++;
-        }
+        if (winner === 'X') scoreX++;
+        else if (winner === 'O') scoreO++;
+        else scoreTies++;
         updateScoreboard();
 
-        setTimeout(() => {
+        modalTimerId = setTimeout(() => {
+            modalTimerId = null;
             if (window.showGameModal) {
                 const scoreSummary = `X: ${scoreX} | O: ${scoreO} | Ties: ${scoreTies}`;
-                window.showGameModal(resultText, scoreSummary);
+                let rankedPoints = null;
+                if (gameMode === 'pve') {
+                    const winValue = difficulty === 'hard' ? 500 : 250;
+                    rankedPoints = winner === 'O' ? 0 : (scoreX * winValue + scoreTies * 50);
+                }
+                window.showGameModal(resultText, scoreSummary, rankedPoints);
             } else {
                 alert(resultText);
             }
-        }, 800);
+        }, 700);
     }
 
-    window.restartRound = function() {
+    function restartRound() {
+        clearPendingTimers();
         if (gameMode === 'online') {
-            // Trigger Firestore board resets
-            if (roomCode && myRole === 'X') {
+            if (db && roomCode) {
+                const nextStarter = (scoreX + scoreO + scoreTies) % 2 === 0 ? 'X' : 'O';
                 db.collection('tictactoe_rooms').doc(roomCode).update({
                     board: Array(9).fill(null),
-                    currentPlayer: 'X',
+                    currentPlayer: nextStarter,
                     status: 'playing'
-                });
+                }).catch(() => {});
             }
             return;
         }
 
         board = Array(9).fill(null);
         gameActive = true;
-        currentPlayer = 'X';
-        playerIndicator.innerText = currentPlayer;
-        playerIndicator.className = 'gold-text';
+        // Alternate first-mover cleanly across rounds in local PvP & PvE
+        startingMark = (scoreX + scoreO + scoreTies) % 2 === 0 ? 'X' : 'O';
+        currentPlayer = startingMark;
+        updateTurnIndicator();
 
-        cells.forEach(cell => {
-            cell.classList.remove('x-mark', 'o-mark');
-        });
-
+        cells.forEach(cell => cell.classList.remove('x-mark', 'o-mark'));
         const svg = document.getElementById('win-line-svg');
         if (svg) svg.style.display = 'none';
-        
         const modal = document.getElementById('game-modal');
         if (modal) modal.style.display = 'none';
-        
-        if (window.playLaserSound) window.playLaserSound();
-    };
 
-    window.restartGame = function() {
-        restartRound();
-    };
-});
+        if (gameMode === 'pve' && currentPlayer === 'O') {
+            aiMoveTimer = setTimeout(makeAIMove, 420);
+        }
+    }
+
+    // Override shared main.js restartGame safely inside modal button
+    window.restartGame = restartRound;
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+} else {
+    bootstrap();
+}
