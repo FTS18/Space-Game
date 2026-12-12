@@ -1,9 +1,16 @@
-const CACHE_NAME = 'finixx-cache-v6';
+const CACHE_NAME = 'finixx-cache-v7';
 const urlsToCache = [
   '/',
   '/manifest.json',
   '/assets/images/logo.png',
   '/assets/css/theme.css',
+  '/games/neon-drift/index.html',
+  '/games/neon-drift/constants.js',
+  '/games/neon-drift/models.js',
+  '/games/neon-drift/track.js',
+  '/games/neon-drift/game.js',
+  '/games/neon-drift/vendor/three.module.js',
+  '/games/neon-drift/vendor/three.core.js',
   '/games/ludo/index.html',
   '/games/ludo/style.css',
   '/games/ludo/constants.js',

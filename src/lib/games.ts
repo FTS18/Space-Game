@@ -100,6 +100,18 @@ export const allGames: Game[] = [
     isComingSoon: false,
     isSquare: true,
     icon: "fas fa-th-large"
+  },
+  {
+    id: 7,
+    title: "Neon Drift 3D",
+    badge: "3D RACING",
+    description: "True WebGL 3D highway racing with drift nitro, boost pads, AI traffic, and sector tracks.",
+    image: "/assets/images/backgrounds/03.webp",
+    link: "/games/neon-drift",
+    src: "/games/neon-drift/index.html",
+    platforms: "WEB / PC / MOBILE",
+    isComingSoon: false,
+    icon: "fas fa-car-side"
   }
 ];
 

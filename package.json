@@ -16,7 +16,8 @@
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "swiper": "^12.1.2"
+    "swiper": "^12.1.2",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/jquery": "^4.0.1",

@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Drift 3D | Retro Arcade</title>
+    <script type="module" src="/assets/js/main.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jersey+10&display=swap');
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #090616;
+            font-family: 'Jersey 10', sans-serif;
+            color: #ffffff;
+            touch-action: none;
+            user-select: none;
+        }
+        #canvas-wrap {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Single-Row Windshield Top HUD */
+        #hud-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 8px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            z-index: 40;
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+        .hud-col {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+        .hud-card {
+            background: rgba(14, 12, 21, 0.84);
+            border: 1px solid #282335;
+            padding: 3px 8px;
+            color: #dfc06f;
+            font-size: 16px;
+            letter-spacing: 1px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .dim {
+            color: #9692a8;
+            font-size: 12px;
+        }
+        .bar-track {
+            width: 56px;
+            height: 9px;
+            background: #1c1828;
+            border: 1px solid #282335;
+            overflow: hidden;
+        }
+        #hud-dist-fill {
+            height: 100%;
+            width: 0%;
+            background: #dfc06f;
+        }
+        #hud-nitro-fill {
+            height: 100%;
+            width: 65%;
+            background: #00ccff;
+        }
+        #hud-combo {
+            border-color: #00ffcc;
+            color: #00ffcc;
+        }
+        .armor-pips {
+            display: inline-flex;
+            gap: 3px;
+        }
+        .armor-pip {
+            width: 9px;
+            height: 11px;
+            background: #1c1828;
+            border: 1px solid #443d58;
+        }
+        .armor-pip.filled {
+            background: #00ff66;
+            border-color: #00ff66;
+        }
+        .hud-btn {
+            pointer-events: auto;
+            background: rgba(14, 12, 21, 0.9);
+            border: 1px solid #dfc06f;
+            color: #dfc06f;
+            padding: 3px 9px;
+            font-family: 'Jersey 10', sans-serif;
+            font-size: 15px;
+            letter-spacing: 1px;
+            cursor: pointer;
+        }
+
+        /* Bottom-Right Speedometer Cluster */
+        #gauge-hud {
+            position: fixed;
+            bottom: 14px;
+            right: 14px;
+            display: none;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 5px;
+            z-index: 42;
+            pointer-events: none;
+        }
+        .speed-box {
+            background: rgba(14, 12, 21, 0.85);
+            border: 2px solid #282335;
+            padding: 6px 14px;
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+        }
+        #hud-speed {
+            font-size: 38px;
+            color: #dfc06f;
+            line-height: 1;
+        }
+        .speed-unit {
+            font-size: 14px;
+            color: #9692a8;
+        }
+        .nitro-box {
+            background: rgba(14, 12, 21, 0.85);
+            border: 1px solid #282335;
+            padding: 4px 10px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .nitro-box .bar-track {
+            width: 84px;
+        }
+
+        #hud-callout {
+            position: fixed;
+            top: 18%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(14, 12, 21, 0.88);
+            border: 2px solid #00ffcc;
+            color: #00ffcc;
+            padding: 5px 16px;
+            font-size: 24px;
+            letter-spacing: 2px;
+            z-index: 45;
+            pointer-events: none;
+            display: none;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        /* Mobile Touch Controls */
+        #touch-controls {
+            position: fixed;
+            bottom: 12px;
+            left: 10px;
+            right: 10px;
+            display: none;
+            justify-content: space-between;
+            align-items: flex-end;
+            z-index: 50;
+            pointer-events: none;
+        }
+        .touch-group {
+            display: flex;
+            gap: 8px;
+            pointer-events: auto;
+        }
+        .touch-pad-btn {
+            min-width: 56px;
+            height: 48px;
+            background: rgba(14, 12, 21, 0.78);
+            border: 2px solid #dfc06f;
+            color: #dfc06f;
+            font-family: 'Jersey 10', sans-serif;
+            font-size: 17px;
+            letter-spacing: 1px;
+            cursor: pointer;
+        }
+        .touch-pad-btn.nitro {
+            border-color: #00ccff;
+            color: #00ccff;
+        }
+        .touch-pad-btn.brake {
+            border-color: #ff0146;
+            color: #ff0146;
+        }
+        .touch-pad-btn.active {
+            background: #dfc06f;
+            color: #0e0c15;
+        }
+
+        /* Modals */
+        .game-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(14, 12, 21, 0.88);
+            backdrop-filter: blur(5px);
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-card {
+            background: #0e0c15;
+            border: 2px solid #282335;
+            padding: 24px 28px;
+            max-width: 420px;
+            width: 90%;
+            box-sizing: border-box;
+            text-align: center;
+            max-height: 92vh;
+            overflow-y: auto;
+        }
+        .modal-card h2 {
+            margin: 0 0 10px;
+            font-size: 38px;
+            color: #dfc06f;
+            letter-spacing: 2px;
+        }
+        .modal-card p {
+            margin: 0 0 16px;
+            color: #9692a8;
+            font-size: 17px;
+            line-height: 1.35;
+            letter-spacing: 1px;
+        }
+        .modal-card span {
+            color: #ffffff;
+        }
+        .select-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .select-grid.cols-2 {
+            grid-template-columns: repeat(2, 1fr);
+        }
+        .choice-btn {
+            background: #1c1828;
+            border: 2px solid #282335;
+            color: #9692a8;
+            padding: 9px 6px;
+            font-family: 'Jersey 10', sans-serif;
+            font-size: 16px;
+            letter-spacing: 1px;
+            cursor: pointer;
+        }
+        .choice-btn.selected,
+        .choice-btn:hover {
+            background: #dfc06f;
+            border-color: #dfc06f;
+            color: #0e0c15;
+        }
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .primary-btn {
+            background: #dfc06f;
+            border: 2px solid #dfc06f;
+            color: #0e0c15;
+            padding: 10px 22px;
+            font-family: 'Jersey 10', sans-serif;
+            font-size: 20px;
+            letter-spacing: 1.5px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+        .primary-btn:hover {
+            background: #0e0c15;
+            color: #dfc06f;
+        }
+
+        @media (max-width: 640px) {
+            #hud-overlay { padding: 6px; }
+            .hud-card { font-size: 13px; padding: 2px 6px; }
+            .bar-track { width: 42px; height: 8px; }
+            .hud-btn { font-size: 13px; padding: 2px 6px; }
+            #gauge-hud { bottom: 68px; right: 10px; }
+            #hud-speed { font-size: 26px; }
+            #hud-callout { font-size: 17px; padding: 4px 10px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-wrap"></div>
+
+    <div id="hud-overlay" style="display: none;">
+        <div class="hud-col">
+            <div class="hud-card"><span class="dim">SCORE</span><span id="hud-score">0</span></div>
+            <div class="hud-card"><span class="dim">BEST</span><span id="hud-best">0</span></div>
+            <div class="hud-card" id="hud-sector">SEC 1</div>
+            <div class="hud-card" id="hud-pos">P1/7</div>
+            <div class="hud-card"><span class="dim">GOAL</span><div class="bar-track"><div id="hud-dist-fill"></div></div></div>
+        </div>
+        <div class="hud-col">
+            <div class="hud-card"><span class="dim">TIME</span><span id="hud-timer">48s</span></div>
+            <div class="hud-card">
+                <span class="dim">ARMOR</span>
+                <div class="armor-pips" id="hud-armor-pips">
+                    <span class="armor-pip filled"></span>
+                    <span class="armor-pip filled"></span>
+                    <span class="armor-pip filled"></span>
+                    <span class="armor-pip filled"></span>
+                </div>
+            </div>
+            <button type="button" class="hud-btn" id="cam-btn">CAM: CHASE</button>
+            <button type="button" class="hud-btn" id="pause-btn">PAUSE</button>
+        </div>
+    </div>
+
+    <div id="gauge-hud">
+        <div class="hud-card" id="hud-combo" style="display: none;">COMBO x2</div>
+        <div class="nitro-box">
+            <span class="dim">NITRO</span>
+            <div class="bar-track"><div id="hud-nitro-fill"></div></div>
+        </div>
+        <div class="speed-box">
+            <span id="hud-speed">0</span>
+            <span class="speed-unit">KM/H</span>
+        </div>
+    </div>
+
+    <div id="hud-callout"></div>
+
+    <div id="touch-controls">
+        <div class="touch-group">
+            <button type="button" class="touch-pad-btn" id="touch-left-btn">LEFT</button>
+            <button type="button" class="touch-pad-btn" id="touch-right-btn">RIGHT</button>
+        </div>
+        <div class="touch-group">
+            <button type="button" class="touch-pad-btn brake" id="touch-brake-btn">BRAKE</button>
+            <button type="button" class="touch-pad-btn nitro" id="touch-nitro-btn">NITRO</button>
+        </div>
+    </div>
+
+    <div id="setup-modal" class="game-modal" style="display: flex;">
+        <div class="modal-card">
+            <h2>NEON DRIFT 3D</h2>
+            <p>Steer <span>A/D or Arrows</span> · Drift <span>Shift</span> · Nitro <span>Space</span> · Cam <span>C</span><br>Dodge oncoming traffic &amp; hit jump ramps for Nitro! Best: <span id="setup-best-score">0</span></p>
+            <div class="select-grid">
+                <button type="button" class="choice-btn car-btn selected" data-car="viper">VIPER GT<br>BALANCED</button>
+                <button type="button" class="choice-btn car-btn" data-car="pulse">PULSE R<br>HANDLING</button>
+                <button type="button" class="choice-btn car-btn" data-car="apex">APEX X<br>TOP SPEED</button>
+            </div>
+            <div class="select-grid cols-2">
+                <button type="button" class="choice-btn mode-btn selected" data-mode="championship">SECTORS</button>
+                <button type="button" class="choice-btn mode-btn" data-mode="endless">ENDLESS</button>
+            </div>
+            <button type="button" class="primary-btn" id="start-race-btn">START RACE</button>
+        </div>
+    </div>
+
+    <div id="pause-modal" class="game-modal" style="display: none;">
+        <div class="modal-card">
+            <h2>PAUSED</h2>
+            <p>Press <span>P</span> or <span>ESC</span> to continue racing.</p>
+            <div class="btn-row">
+                <button type="button" class="primary-btn" id="resume-btn">RESUME</button>
+                <button type="button" class="primary-btn" id="pause-menu-btn">GARAGE</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="end-modal" class="game-modal" style="display: none;">
+        <div class="modal-card">
+            <h2 id="end-title">TIME UP!</h2>
+            <p>Reached: <span id="end-sector">SECTOR 1</span><br>Score: <span id="end-score">0</span><br>Best: <span id="end-best">0</span></p>
+            <div class="btn-row">
+                <button type="button" class="primary-btn" id="retry-race-btn">RACE AGAIN</button>
+                <button type="button" class="primary-btn" id="end-menu-btn">GARAGE</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="webgl-error" class="game-modal" style="display: none;">
+        <div class="modal-card">
+            <h2>WEBGL REQUIRED</h2>
+            <p>3D graphics acceleration is disabled or unavailable in this browser.</p>
+        </div>
+    </div>
+
+    <script type="module" src="game.js"></script>
+</body>
+</html>

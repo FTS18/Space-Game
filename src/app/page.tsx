@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { allGames } from '../lib/games';
 
 // Configure which game IDs to showcase in the top featured banner slider
-const featuredGameIds = [0, 1, 2, 3, 4, 5, 6];
+const featuredGameIds = [0, 1, 2, 3, 4, 5, 6, 7];
 
 // Filter master library to dynamically construct the featured games list
 const featuredGames = allGames.filter(game => featuredGameIds.includes(game.id));
